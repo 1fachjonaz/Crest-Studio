@@ -10,6 +10,7 @@
 
 pub mod credentials;
 pub mod gpu;
+pub mod process;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformError {

@@ -3,8 +3,14 @@
 Streaming- und Aufnahme-App für Windows – leicht, schnell, mit eigener
 Anime-Designsprache. Ein Projekt der **Mooncrest Group**.
 
-> **Status: frühe Entwicklung.** Es gibt noch keine startbare App. Was schon
-> fertig und getestet ist, steht in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status: frühe Entwicklung.** Die App startet und verwaltet Szenen und
+> Quellen; Bild, Aufnahme und Streaming folgen. Stand: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+## Ausprobieren
+
+Jeder Push baut automatisch eine Windows-Version: Auf GitHub unter
+**Actions → neuester „CI“-Lauf → Artifacts → `crest-studios-windows-x64`**
+herunterladen, entpacken, `crest-studios.exe` starten.
 
 ## Ziele
 
@@ -22,7 +28,8 @@ Leistungsaussagen gibt es erst, wenn sie gemessen sind.
 crates/
   crest-core      Szenen, Quellen, Profile, absturzsicheres Speichern
   crest-audio     Audio-Filter (Gain, Pegel, Noise Gate, Kompressor)
-  crest-platform  Windows: Credential Manager, GPU-/Monitor-Erkennung
+  crest-platform  Windows: Credential Manager, GPU-/Monitor-Erkennung, RAM
+  crest-app       Die Desktop-App (Slint-Oberfläche)
 docs/
   ARCHITECTURE.md Technik-Entscheidungen und Begründungen
   DESIGN-SYSTEM.md Farben, Schrift, Abstände, Komponenten
@@ -34,6 +41,7 @@ docs/
 Voraussetzungen: Windows 10/11, [Rust](https://rustup.rs) (stable).
 
 ```powershell
+cargo run --release -p crest-app                           # App starten
 cargo test --workspace                                     # alle Tests
 cargo run -p crest-platform --example sysinfo              # zeigt GPU + Monitore
 cargo run --release -p crest-audio --example dsp_bench     # misst Audio-CPU-Last

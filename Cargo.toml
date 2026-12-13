@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/crest-core", "crates/crest-audio", "crates/crest-platform"]
+members = ["crates/crest-core", "crates/crest-audio", "crates/crest-platform", "crates/crest-app"]
 
 [workspace.package]
 version = "0.1.0"

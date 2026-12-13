@@ -25,6 +25,13 @@ jobs:
       - run: cargo test --workspace -- --nocapture
       - run: cargo run -p crest-platform --example sysinfo
       - run: cargo run --release -p crest-audio --example dsp_bench
+      - name: Build the app (release)
+        run: cargo build --release -p crest-app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crest-studios-windows-x64
+          path: target/release/crest-studios.exe
+          retention-days: 14
 
   linux:
     name: Linux (portable crates)
@@ -33,4 +40,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Slint system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev
       - run: cargo test --workspace

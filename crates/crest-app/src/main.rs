@@ -1,0 +1,458 @@
+// Release builds start without a console window.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod names;
+mod store;
+
+slint::include_modules!();
+
+use crest_core::profile::VideoSettings;
+use crest_core::{CoreError, ItemId, ItemKind, SceneCollection, SceneId};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+use store::Store;
+
+struct App {
+    store: Store,
+    video: VideoSettings,
+    selected_item: Option<ItemId>,
+}
+
+impl App {
+    fn coll(&self) -> &SceneCollection {
+        &self.store.collection
+    }
+    fn coll_mut(&mut self) -> &mut SceneCollection {
+        &mut self.store.collection
+    }
+}
+
+/// Shared handle used by every UI callback.
+#[derive(Clone)]
+struct Ctl {
+    app: Rc<RefCell<App>>,
+    ui: slint::Weak<MainWindow>,
+    toast_timer: Rc<Timer>,
+    scene_model: Rc<VecModel<SceneRow>>,
+    item_model: Rc<VecModel<ItemRow>>,
+}
+
+/// Updates a list model row by row. Replacing the whole model would rebuild
+/// every row element — that kills hover state and double-clicks.
+fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    let old = model.row_count();
+    for (i, row) in rows.iter().enumerate() {
+        if i < old {
+            if model.row_data(i).as_ref() != Some(row) {
+                model.set_row_data(i, row.clone());
+            }
+        } else {
+            model.push(row.clone());
+        }
+    }
+    for i in (rows.len()..old).rev() {
+        model.remove(i);
+    }
+}
+
+fn sid(id: i32) -> SceneId {
+    SceneId(id.max(0) as u64)
+}
+fn iid(id: i32) -> ItemId {
+    ItemId(id.max(0) as u64)
+}
+
+/// German, user-facing text for model errors.
+fn describe(e: &CoreError) -> String {
+    match e {
+        CoreError::EmptyName => "Der Name darf nicht leer sein.".into(),
+        CoreError::DuplicateName { kind, name } => {
+            let what = if *kind == "scene" {
+                "eine Szene"
+            } else {
+                "eine Quelle"
+            };
+            format!("Es gibt schon {what} mit dem Namen „{name}“.")
+        }
+        CoreError::LastScene => "Die letzte Szene kann nicht gelöscht werden.".into(),
+        other => format!("Fehler: {other}"),
+    }
+}
+
+impl Ctl {
+    fn toast(&self, text: &str, warning: bool) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.set_toast_text(text.into());
+        ui.set_toast_warning(warning);
+        let weak = self.ui.clone();
+        let secs = if warning { 8 } else { 5 };
+        self.toast_timer.start(
+            TimerMode::SingleShot,
+            Duration::from_secs(secs),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_toast_text(SharedString::new());
+                }
+            },
+        );
+    }
+
+    /// Runs a change against the model, then saves and refreshes the UI.
+    fn act(&self, f: impl FnOnce(&mut App) -> crest_core::Result<()>) {
+        let result = f(&mut self.app.borrow_mut());
+        match result {
+            Ok(()) => {
+                let save = self.app.borrow_mut().store.save();
+                if let Some(ui) = self.ui.upgrade() {
+                    match save {
+                        Ok(true) => {
+                            ui.set_save_ok(true);
+                            ui.set_save_text("Gespeichert".into());
+                        }
+                        Ok(false) => {
+                            ui.set_save_ok(false);
+                            ui.set_save_text("Schreibgeschützt".into());
+                        }
+                        Err(e) => {
+                            ui.set_save_ok(false);
+                            ui.set_save_text("Speichern fehlgeschlagen".into());
+                            self.toast(&format!("Konnte nicht speichern: {e}"), true);
+                        }
+                    }
+                }
+                self.refresh();
+            }
+            Err(e) => self.toast(&describe(&e), true),
+        }
+    }
+
+    fn refresh(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let mut app = self.app.borrow_mut();
+        let active = app.coll().active_scene();
+
+        // Drop a selection that no longer exists (scene switched, item removed).
+        if let Some(sel) = app.selected_item {
+            if app.coll().item(active, sel).is_err() {
+                app.selected_item = None;
+            }
+        }
+
+        let c = app.coll();
+        let scenes: Vec<SceneRow> = c
+            .scenes()
+            .iter()
+            .map(|s| SceneRow {
+                id: s.id.0 as i32,
+                name: s.name.as_str().into(),
+            })
+            .collect();
+
+        let mut rows = Vec::new();
+        if let Ok(scene) = c.scene(active) {
+            flatten(c, &scene.items, 0, &mut rows);
+        }
+        let total_items = rows.len();
+
+        ui.set_collection_name(c.name.as_str().into());
+        sync(&self.scene_model, scenes);
+        ui.set_active_scene(active.0 as i32);
+        sync(&self.item_model, rows);
+        ui.set_selected_item(app.selected_item.map(|i| i.0 as i32).unwrap_or(-1));
+        ui.set_counts_text(
+            format!(
+                "{} Szenen · {} Quellen · {} in dieser Szene",
+                c.scenes().len(),
+                c.sources().len(),
+                total_items
+            )
+            .into(),
+        );
+        let v = &app.video;
+        ui.set_canvas_width(v.base.width as i32);
+        ui.set_canvas_height(v.base.height as i32);
+        ui.set_canvas_info(
+            format!(
+                "{} × {} · {} FPS",
+                v.base.width,
+                v.base.height,
+                format_fps(v.fps.as_f64())
+            )
+            .into(),
+        );
+    }
+}
+
+fn format_fps(f: f64) -> String {
+    if (f - f.round()).abs() < 1e-6 {
+        format!("{}", f as u32)
+    } else {
+        format!("{f:.2}").replace('.', ",")
+    }
+}
+
+/// Source list shows the top-most item first, groups indented.
+fn flatten(c: &SceneCollection, items: &[crest_core::Item], depth: i32, out: &mut Vec<ItemRow>) {
+    for it in items.iter().rev() {
+        match &it.kind {
+            ItemKind::Source { source } => {
+                let (name, kind) = c
+                    .source(*source)
+                    .map(|s| (s.name.clone(), s.kind.type_name()))
+                    .unwrap_or_else(|_| ("(fehlt)".into(), "window"));
+                out.push(ItemRow {
+                    id: it.id.0 as i32,
+                    name: name.into(),
+                    kind: kind.into(),
+                    visible: it.visible,
+                    locked: it.locked,
+                    depth,
+                });
+            }
+            ItemKind::Group { name, children } => {
+                out.push(ItemRow {
+                    id: it.id.0 as i32,
+                    name: name.as_str().into(),
+                    kind: "group".into(),
+                    visible: it.visible,
+                    locked: it.locked,
+                    depth,
+                });
+                flatten(c, children, depth + 1, out);
+            }
+        }
+    }
+}
+
+fn mb(bytes: u64) -> String {
+    format!("{:.1}", bytes as f64 / (1024.0 * 1024.0)).replace('.', ",")
+}
+
+fn update_ram(ui: &MainWindow) {
+    let text = match crest_platform::process::memory() {
+        Ok(m) => format!(
+            "RAM {} MB privat · {} MB Arbeitssatz",
+            mb(m.private),
+            mb(m.working_set)
+        ),
+        Err(_) => "RAM –".into(),
+    };
+    ui.set_ram_text(text.into());
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    let (store, notice) = Store::open(store::default_path());
+    let ui = MainWindow::new()?;
+    let ctl = Ctl {
+        app: Rc::new(RefCell::new(App {
+            store,
+            video: VideoSettings::default(),
+            selected_item: None,
+        })),
+        ui: ui.as_weak(),
+        toast_timer: Rc::new(Timer::default()),
+        scene_model: Rc::new(VecModel::default()),
+        item_model: Rc::new(VecModel::default()),
+    };
+    ui.set_scenes(ModelRc::from(ctl.scene_model.clone()));
+    ui.set_items(ModelRc::from(ctl.item_model.clone()));
+    ui.set_save_ok(ctl.app.borrow().store.can_save());
+    ui.set_save_text(
+        if ctl.app.borrow().store.can_save() {
+            "Bereit"
+        } else {
+            "Schreibgeschützt"
+        }
+        .into(),
+    );
+    ctl.refresh();
+    if let Some(n) = notice {
+        ctl.toast(&n, true);
+    }
+
+    // ---- scenes ----
+    let c = ctl.clone();
+    ui.on_select_scene(move |id| {
+        if c.app.borrow().coll().active_scene() != sid(id) {
+            c.act(|a| a.coll_mut().set_active_scene(sid(id)));
+        }
+    });
+    let c = ctl.clone();
+    ui.on_add_scene(move || {
+        c.act(|a| {
+            let name = names::unique("Szene", a.coll().scenes().iter().map(|s| s.name.as_str()));
+            let id = a.coll_mut().add_scene(&name)?;
+            a.coll_mut().set_active_scene(id)
+        })
+    });
+    let c = ctl.clone();
+    ui.on_rename_scene(move |id, name| c.act(|a| a.coll_mut().rename_scene(sid(id), &name)));
+    let c = ctl.clone();
+    ui.on_duplicate_scene(move |id| {
+        c.act(|a| {
+            let base = a.coll().scene(sid(id))?.name.clone();
+            let name = names::unique(
+                &format!("{base} Kopie"),
+                a.coll().scenes().iter().map(|s| s.name.as_str()),
+            );
+            let new = a.coll_mut().duplicate_scene(sid(id), &name)?;
+            a.coll_mut().set_active_scene(new)
+        })
+    });
+    let c = ctl.clone();
+    ui.on_remove_scene(move |id| c.act(|a| a.coll_mut().remove_scene(sid(id))));
+    let c = ctl.clone();
+    ui.on_move_scene(move |id, delta| {
+        c.act(|a| {
+            let idx = a
+                .coll()
+                .scenes()
+                .iter()
+                .position(|s| s.id == sid(id))
+                .unwrap_or(0);
+            let to = (idx as i64 + delta as i64).max(0) as usize;
+            a.coll_mut().move_scene(sid(id), to)
+        })
+    });
+
+    // ---- items / sources ----
+    let c = ctl.clone();
+    ui.on_select_item(move |id| {
+        if c.app.borrow().selected_item != Some(iid(id)) {
+            c.app.borrow_mut().selected_item = Some(iid(id));
+            c.refresh();
+        }
+    });
+    let c = ctl.clone();
+    ui.on_add_source(move |kind| {
+        c.act(|a| {
+            let (base, k) = names::default_source(&kind);
+            let name = names::unique(base, a.coll().sources().iter().map(|s| s.name.as_str()));
+            let scene = a.coll().active_scene();
+            let src = a.coll_mut().add_source(&name, k)?;
+            let item = a.coll_mut().add_item(scene, src)?;
+            a.selected_item = Some(item);
+            Ok(())
+        })
+    });
+    let c = ctl.clone();
+    ui.on_rename_item(move |id, name| {
+        c.act(|a| {
+            let scene = a.coll().active_scene();
+            let item = a.coll().item(scene, iid(id))?.clone();
+            match item.kind {
+                ItemKind::Source { source } => a.coll_mut().rename_source(source, &name),
+                ItemKind::Group { .. } => {
+                    let n = name.trim();
+                    if n.is_empty() {
+                        return Err(CoreError::EmptyName);
+                    }
+                    if let ItemKind::Group { name: g, .. } =
+                        &mut a.coll_mut().item_mut(scene, iid(id))?.kind
+                    {
+                        *g = n.to_owned();
+                    }
+                    Ok(())
+                }
+            }
+        })
+    });
+    let c = ctl.clone();
+    ui.on_remove_item(move |id| {
+        c.act(|a| {
+            let scene = a.coll().active_scene();
+            let source = a.coll().item(scene, iid(id))?.source();
+            a.coll_mut().remove_item(scene, iid(id))?;
+            // A source that no scene shows anymore is deleted too.
+            if let Some(s) = source {
+                if a.coll().scenes_using(s) == 0 {
+                    a.coll_mut().remove_source(s)?;
+                }
+            }
+            a.selected_item = None;
+            Ok(())
+        })
+    });
+    let c = ctl.clone();
+    ui.on_move_item(move |id, delta| {
+        c.act(|a| {
+            let scene = a.coll().active_scene();
+            a.coll_mut().move_item(scene, iid(id), delta as isize)
+        })
+    });
+    let c = ctl.clone();
+    ui.on_toggle_visible(move |id| {
+        c.act(|a| {
+            let scene = a.coll().active_scene();
+            let it = a.coll_mut().item_mut(scene, iid(id))?;
+            it.visible = !it.visible;
+            Ok(())
+        })
+    });
+    let c = ctl.clone();
+    ui.on_toggle_locked(move |id| {
+        c.act(|a| {
+            let scene = a.coll().active_scene();
+            let it = a.coll_mut().item_mut(scene, iid(id))?;
+            it.locked = !it.locked;
+            Ok(())
+        })
+    });
+    let c = ctl.clone();
+    ui.on_dismiss_toast(move || {
+        c.toast_timer.stop();
+        if let Some(ui) = c.ui.upgrade() {
+            ui.set_toast_text(SharedString::new());
+        }
+    });
+
+    // ---- RAM in the status bar, every 2 s ----
+    update_ram(&ui);
+    let ram_timer = Timer::default();
+    let weak = ui.as_weak();
+    ram_timer.start(TimerMode::Repeated, Duration::from_secs(2), move || {
+        if let Some(ui) = weak.upgrade() {
+            update_ram(&ui);
+        }
+    });
+
+    // ---- developer aid: CREST_SCREENSHOT=file.ppm saves one frame, then quits ----
+    let shot_timer = Timer::default();
+    if let Ok(path) = std::env::var("CREST_SCREENSHOT") {
+        let weak = ui.as_weak();
+        shot_timer.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(1500),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    update_ram(&ui);
+                    match ui.window().take_snapshot() {
+                        Ok(buf) => {
+                            let mut ppm =
+                                format!("P6\n{} {}\n255\n", buf.width(), buf.height()).into_bytes();
+                            for p in buf.as_slice() {
+                                ppm.extend_from_slice(&[p.r, p.g, p.b]);
+                            }
+                            if let Err(e) = std::fs::write(&path, ppm) {
+                                eprintln!("screenshot failed: {e}");
+                            }
+                        }
+                        Err(e) => eprintln!("screenshot failed: {e}"),
+                    }
+                    if let Ok(m) = crest_platform::process::memory() {
+                        eprintln!(
+                            "memory: private={} MB working_set={} MB",
+                            mb(m.private),
+                            mb(m.working_set)
+                        );
+                    }
+                    let _ = slint::quit_event_loop();
+                }
+            },
+        );
+    }
+
+    ui.run()
+}

@@ -6,7 +6,7 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
 |---|---|---|
 | 1 | Repo-Inspektion, Architektur | ✅ fertig – `docs/ARCHITECTURE.md` |
 | 2 | Workspace, Build, CI | ✅ fertig – Cargo-Workspace, GitHub Actions (Windows + Linux) |
-| 3 | Fenster + Design-System | 🟡 Design-System definiert (`docs/DESIGN-SYSTEM.md`), Oberfläche noch nicht gebaut |
+| 3 | Fenster + Design-System | ✅ fertig – `crest-app` (Slint), Design-Tokens, eigene Icons, Szenen-/Quellen-Panel, Autosave, RAM-Anzeige |
 | 4 | Rendering + Vorschau | ⬜ offen |
 | 5 | Szenen + Quellen | 🟡 Datenmodell fertig (`crest-core`), Capture fehlt |
 | 6 | Audio | 🟡 DSP fertig (`crest-audio`: Gain, Pegel, Gate, Kompressor), WASAPI + RNNoise fehlen |
@@ -17,6 +17,16 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
 | 11 | Tests + Benchmark gegen OBS | ⬜ offen |
 
 ## Was heute wirklich funktioniert
+
+- **Die App startet** (`crest-studios.exe`): Szenen-Panel, Quellen-Panel,
+  Vorschau-Rahmen in Leinwandgröße, Statusleiste mit echtem RAM-Verbrauch.
+  Szenen hinzufügen, umbenennen (Doppelklick oder Stift), duplizieren,
+  verschieben, löschen (mit Bestätigung); Quellen über „+“ hinzufügen,
+  umbenennen, ein-/ausblenden, sperren, verschieben, entfernen. Alles wird
+  sofort nach `%APPDATA%\Crest Studios\scenes\standard.json` gespeichert.
+  Kaputte Dateien werden beiseitegelegt, nie überschrieben.
+- **Noch nicht:** Das Vorschaubild selbst (Stage 4), Einstellungsdialoge für
+  Quellen (welches Fenster, welche Webcam – Stage 5), Gruppieren per Maus.
 
 - **Szenensammlung:** Szenen anlegen, umbenennen, löschen, verschieben,
   duplizieren; Quellen (Bildschirm, Fenster, Spiel, Webcam, Bild, Video, Text,
@@ -37,5 +47,6 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
 | Was | Ergebnis | Maschine |
 |---|---|---|
 | DSP-Kette (Gain → Gate → Kompressor → Meter), Stereo 48 kHz | 0,21 % eines CPU-Kerns (60 s Audio in 125 ms, Median aus 5 Läufen) | Cloud-VM, Intel Xeon 2,1 GHz, 13.12.2026 |
+| App im Leerlauf, Release-Build, 4 Szenen / 7 Quellen | ca. 58–61 MB privat, ca. 144–146 MB Arbeitssatz | Linux-VM unter Xvfb mit Software-OpenGL (Mesa llvmpipe), 13.12.2026 – **auf Windows nicht vergleichbar**, dort neu messen (Statusleiste) |
 
 Auf dem Ziel-PC nachmessen: `cargo run --release -p crest-audio --example dsp_bench`

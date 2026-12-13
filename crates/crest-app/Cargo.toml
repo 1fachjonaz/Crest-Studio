@@ -1,0 +1,18 @@
+[package]
+name = "crest-app"
+description = "Crest Studios desktop application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "crest-studios"
+path = "src/main.rs"
+
+[dependencies]
+crest-core = { path = "../crest-core" }
+crest-platform = { path = "../crest-platform" }
+slint = "1.19"
+
+[build-dependencies]
+slint-build = "1.19"

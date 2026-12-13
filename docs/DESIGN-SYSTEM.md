@@ -1,6 +1,7 @@
 # Crest Studios – Design-System
 
-Version 0.1 · Grundlage für Stage 3. Jede Farbe, Schrift und jeder Abstand in
+Version 0.2 · umgesetzt in `crates/crest-app/ui/` (Tokens: `theme.slint`,
+Icons: `icons.slint`). Jede Farbe, Schrift und jeder Abstand in
 der Oberfläche kommt aus diesem Dokument. Neue Werte werden hier eingetragen,
 bevor sie im Code auftauchen.
 
@@ -73,9 +74,9 @@ Vorschau/Startseite – nie Status-Farben, Abstände oder Schriften.
 
 | Rolle | Schrift | Größe / Gewicht |
 |---|---|---|
-| UI-Text | **M PLUS 1** (OFL, japanisch inspirierte Geometrie, volle Umlaute) | 13 px / 400 |
-| Beschriftungen, Panel-Titel | M PLUS 1, Versalien, Laufweite +6 % | 11 px / 700 |
-| Überschriften in Dialogen | M PLUS 1 | 18 px / 700 |
+| UI-Text | **M PLUS 1p** (OFL, japanisch inspirierte Geometrie, volle Umlaute) | 13 px / 400 |
+| Beschriftungen, Panel-Titel | M PLUS 1p, Versalien, Laufweite +6 % | 11 px / 700 |
+| Überschriften in Dialogen | M PLUS 1p | 18 px / 700 |
 | Zahlen (FPS, Bitrate, dB, Zeit) | **JetBrains Mono** (OFL), Tabellenziffern | 12 px / 500 |
 
 Nur diese zwei Familien. Beide werden mit der App ausgeliefert, damit es auf
@@ -88,7 +89,8 @@ Basiseinheit **4 px**. Erlaubte Werte: 4, 8, 12, 16, 24, 32.
 - Panel-Innenabstand: 8 px
 - Listenzeile: 28 px hoch (dicht, viele Szenen/Quellen sichtbar)
 - Toolbar-Höhe: 36 px
-- Abstand zwischen Panels: 1 px Linie (`line`), kein Spalt
+- Abstand zwischen Panels: 4 px Fuge in `ink-950`; jedes Panel hat 1 px Rahmen
+  (`line`). Die Fuge macht den Crest-Schnitt sichtbar.
 
 ## Formen
 

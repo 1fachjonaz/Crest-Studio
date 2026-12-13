@@ -1,0 +1,521 @@
+import "fonts/MPLUS1p-Regular.ttf";
+import "fonts/MPLUS1p-Medium.ttf";
+import "fonts/MPLUS1p-Bold.ttf";
+import "fonts/JetBrainsMono-Medium.ttf";
+
+import { Theme } from "theme.slint";
+import { Icon, Icons } from "icons.slint";
+import { CrestCut, PanelHeader, IconButton, Button, ListRow, Toast } from "components.slint";
+
+export { Theme }
+
+export struct SceneRow {
+    id: int,
+    name: string,
+}
+
+export struct ItemRow {
+    id: int,
+    name: string,
+    kind: string,
+    visible: bool,
+    locked: bool,
+    depth: int,
+}
+
+struct KindEntry {
+    kind: string,
+    label: string,
+}
+
+component Wordmark inherits HorizontalLayout {
+    spacing: Theme.s2;
+    alignment: start;
+    VerticalLayout {
+        alignment: center;
+        Path {
+            width: 14px;
+            height: 14px;
+            viewbox-width: 14;
+            viewbox-height: 14;
+            commands: "M 0 14 L 7 0 L 14 0 L 7 14 Z";
+            fill: Theme.moon;
+        }
+    }
+    Text {
+        text: "CREST";
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 3px;
+        color: Theme.text-hi;
+        vertical-alignment: center;
+    }
+    Text {
+        text: "STUDIOS";
+        font-size: Theme.size-label;
+        font-weight: 500;
+        letter-spacing: 2px;
+        color: Theme.text-mid;
+        vertical-alignment: center;
+    }
+}
+
+// Viewfinder corner mark, `flip-x`/`flip-y` choose the corner.
+component CornerMark inherits Path {
+    in property <bool> flip-x;
+    in property <bool> flip-y;
+    width: 14px;
+    height: 14px;
+    viewbox-width: 14;
+    viewbox-height: 14;
+    commands: !root.flip-x && !root.flip-y ? "M 1 13 L 1 1 L 13 1"
+        : root.flip-x && !root.flip-y ? "M 1 1 L 13 1 L 13 13"
+        : !root.flip-x && root.flip-y ? "M 1 1 L 1 13 L 13 13"
+        : "M 1 13 L 13 13 L 13 1";
+    stroke: Theme.moon-dim;
+    stroke-width: 1.5px;
+    fill: transparent;
+}
+
+export component MainWindow inherits Window {
+    title: "Crest Studios";
+    preferred-width: 1280px;
+    preferred-height: 760px;
+    min-width: 960px;
+    min-height: 600px;
+    background: Theme.ink-950;
+    default-font-family: Theme.font-ui;
+    default-font-size: Theme.size-body;
+
+    // ---- data from Rust ----
+    in property <string> collection-name;
+    in property <[SceneRow]> scenes;
+    in property <int> active-scene;
+    in property <[ItemRow]> items;
+    in property <int> selected-item: -1;
+    in property <int> canvas-width: 1920;
+    in property <int> canvas-height: 1080;
+    in property <string> canvas-info;
+    in property <string> ram-text;
+    in property <string> counts-text;
+    in property <string> save-text;
+    in property <bool> save-ok: true;
+    in property <string> toast-text;
+    in property <bool> toast-warning;
+
+    // ---- actions ----
+    callback select-scene(int);
+    callback add-scene();
+    callback rename-scene(int, string);
+    callback duplicate-scene(int);
+    callback remove-scene(int);
+    callback move-scene(int, int);
+    callback select-item(int);
+    callback add-source(string);
+    callback rename-item(int, string);
+    callback remove-item(int);
+    callback move-item(int, int);
+    callback toggle-visible(int);
+    callback toggle-locked(int);
+    callback dismiss-toast();
+
+    property <int> renaming-scene: -1;
+    property <int> renaming-item: -1;
+    property <int> confirm-scene: -1;
+    property <[KindEntry]> kinds: [
+        { kind: "display", label: "Bildschirm" },
+        { kind: "window", label: "Fenster" },
+        { kind: "game", label: "Spiel" },
+        { kind: "webcam", label: "Webcam" },
+        { kind: "image", label: "Bild" },
+        { kind: "video", label: "Video" },
+        { kind: "text", label: "Text" },
+        { kind: "audio_input", label: "Mikrofon" },
+        { kind: "audio_output", label: "Desktop-Audio" },
+    ];
+
+    VerticalLayout {
+        // ---------------- top bar ----------------
+        Rectangle {
+            height: Theme.toolbar;
+            background: Theme.ink-900;
+            HorizontalLayout {
+                padding-left: Theme.s4;
+                padding-right: Theme.s4;
+                Wordmark { }
+                Text {
+                    text: "Szenensammlung · " + root.collection-name;
+                    font-size: Theme.size-body;
+                    color: Theme.text-mid;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+        }
+
+        // ---------------- workspace ----------------
+        HorizontalLayout {
+            vertical-stretch: 1;
+            padding: Theme.s1;
+            spacing: Theme.s1;
+
+            VerticalLayout {
+                width: 280px;
+                spacing: Theme.s1;
+
+                // ---- scenes ----
+                Rectangle {
+                    vertical-stretch: 1;
+                    preferred-height: 0px;
+                    min-height: 140px;
+                    background: Theme.ink-900;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    VerticalLayout {
+                        PanelHeader {
+                            title: "SZENEN";
+                            IconButton {
+                                icon: Icons.plus;
+                                label: "Szene hinzufügen";
+                                clicked => { root.add-scene(); }
+                            }
+                            IconButton {
+                                icon: Icons.rename;
+                                label: "Szene umbenennen";
+                                clicked => { root.renaming-scene = root.active-scene; }
+                            }
+                            IconButton {
+                                icon: Icons.duplicate;
+                                label: "Szene duplizieren";
+                                clicked => { root.duplicate-scene(root.active-scene); }
+                            }
+                            IconButton {
+                                icon: Icons.up;
+                                label: "Szene nach oben";
+                                clicked => { root.move-scene(root.active-scene, -1); }
+                            }
+                            IconButton {
+                                icon: Icons.down;
+                                label: "Szene nach unten";
+                                clicked => { root.move-scene(root.active-scene, 1); }
+                            }
+                            IconButton {
+                                icon: Icons.trash;
+                                label: "Szene löschen";
+                                enabled: root.scenes.length > 1;
+                                clicked => { root.confirm-scene = root.active-scene; }
+                            }
+                        }
+                        Flickable {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                alignment: start;
+                                for scene in root.scenes: ListRow {
+                                    label: scene.name;
+                                    selected: scene.id == root.active-scene;
+                                    request-rename: scene.id == root.renaming-scene;
+                                    clicked => { root.select-scene(scene.id); }
+                                    renamed(name) => { root.rename-scene(scene.id, name); }
+                                    edit-ended => { root.renaming-scene = -1; }
+                                }
+                            }
+                        }
+                    }
+                    CrestCut { x: parent.width - self.width; y: 0; }
+                }
+
+                // ---- sources ----
+                Rectangle {
+                    vertical-stretch: 1.4;
+                    preferred-height: 0px;
+                    min-height: 180px;
+                    background: Theme.ink-900;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    VerticalLayout {
+                        src-header := PanelHeader {
+                            title: "QUELLEN";
+                            add-btn := IconButton {
+                                icon: Icons.plus;
+                                label: "Quelle hinzufügen";
+                                clicked => { add-menu.show(); }
+                            }
+                            IconButton {
+                                icon: Icons.rename;
+                                label: "Quelle umbenennen";
+                                enabled: root.selected-item >= 0;
+                                clicked => { root.renaming-item = root.selected-item; }
+                            }
+                            IconButton {
+                                icon: Icons.up;
+                                label: "Quelle nach oben";
+                                enabled: root.selected-item >= 0;
+                                clicked => { root.move-item(root.selected-item, 1); }
+                            }
+                            IconButton {
+                                icon: Icons.down;
+                                label: "Quelle nach unten";
+                                enabled: root.selected-item >= 0;
+                                clicked => { root.move-item(root.selected-item, -1); }
+                            }
+                            IconButton {
+                                icon: Icons.trash;
+                                label: "Quelle entfernen";
+                                enabled: root.selected-item >= 0;
+                                clicked => { root.remove-item(root.selected-item); }
+                            }
+                        }
+                        Flickable {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                alignment: start;
+                                for item in root.items: ListRow {
+                                    label: item.name;
+                                    icon: Icons.for-kind(item.kind);
+                                    depth: item.depth;
+                                    selected: item.id == root.selected-item;
+                                    dimmed: !item.visible;
+                                    request-rename: item.id == root.renaming-item;
+                                    clicked => { root.select-item(item.id); }
+                                    renamed(name) => { root.rename-item(item.id, name); }
+                                    edit-ended => { root.renaming-item = -1; }
+                                    HorizontalLayout {
+                                        spacing: 0;
+                                        alignment: end;
+                                        IconButton {
+                                            y: 2px;
+                                            icon: item.visible ? Icons.eye : Icons.eye-off;
+                                            label: item.visible ? "Ausblenden" : "Einblenden";
+                                            clicked => { root.toggle-visible(item.id); }
+                                        }
+                                        IconButton {
+                                            y: 2px;
+                                            icon: item.locked ? Icons.lock : Icons.unlock;
+                                            active: item.locked;
+                                            label: item.locked ? "Entsperren" : "Sperren";
+                                            clicked => { root.toggle-locked(item.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.items.length == 0: Rectangle {
+                        y: src-header.height + Theme.s4;
+                        height: 48px;
+                        Text {
+                            text: "Diese Szene ist leer.\nFüge oben mit + eine Quelle hinzu.";
+                            font-size: Theme.size-body;
+                            color: Theme.text-low;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    CrestCut { x: parent.width - self.width; y: 0; }
+
+                    add-menu := PopupWindow {
+                        x: 0;
+                        y: src-header.height;
+                        width: 200px;
+                        Rectangle {
+                            background: Theme.ink-800;
+                            border-width: 1px;
+                            border-color: Theme.line-strong;
+                            drop-shadow-offset-y: 4px;
+                            drop-shadow-color: Theme.shadow;
+                            VerticalLayout {
+                                padding-top: Theme.s1;
+                                padding-bottom: Theme.s1;
+                                for k in root.kinds: ListRow {
+                                    label: k.label;
+                                    icon: Icons.for-kind(k.kind);
+                                    clicked => {
+                                        root.add-source(k.kind);
+                                        add-menu.close();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------- preview ----------------
+            preview := Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.ink-950;
+                border-width: 1px;
+                border-color: Theme.line;
+                property <length> pad: Theme.s6;
+                property <float> aspect: root.canvas-width / max(1, root.canvas-height);
+                property <length> avail-w: self.width - 2 * self.pad;
+                property <length> avail-h: self.height - 2 * self.pad - 20px;
+                property <length> cw: min(self.avail-w, self.avail-h * self.aspect);
+                property <length> ch: self.cw / self.aspect;
+
+                canvas := Rectangle {
+                    x: (parent.width - preview.cw) / 2;
+                    y: max(preview.pad, (parent.height - preview.ch - 20px) / 2);
+                    width: preview.cw;
+                    height: preview.ch;
+                    background: #070A12;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    CornerMark { x: -6px; y: -6px; }
+                    CornerMark { x: parent.width - self.width + 6px; y: -6px; flip-x: true; }
+                    CornerMark { x: -6px; y: parent.height - self.height + 6px; flip-y: true; }
+                    CornerMark {
+                        x: parent.width - self.width + 6px;
+                        y: parent.height - self.height + 6px;
+                        flip-x: true;
+                        flip-y: true;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: Theme.s2;
+                        padding: Theme.s6;
+                        Text {
+                            text: "Vorschau";
+                            font-size: Theme.size-title;
+                            font-weight: 700;
+                            color: Theme.text-hi;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: "Das Bild wird ab Stage 4 gerendert.\nSzenen und Quellen werden schon jetzt gespeichert.";
+                            font-size: Theme.size-body;
+                            color: Theme.text-mid;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                Text {
+                    x: canvas.x;
+                    y: canvas.y + canvas.height + Theme.s2;
+                    text: root.canvas-info;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.size-mono;
+                    color: Theme.text-low;
+                }
+            }
+        }
+
+        // ---------------- status bar ----------------
+        Rectangle {
+            height: 24px;
+            background: Theme.ink-900;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-left: Theme.s3;
+                padding-right: Theme.s3;
+                spacing: Theme.s6;
+                Text {
+                    horizontal-stretch: 0;
+                    text: root.ram-text;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.size-mono;
+                    color: Theme.text-mid;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 0;
+                    text: root.counts-text;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.size-mono;
+                    color: Theme.text-mid;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: Theme.s2;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 6px;
+                            height: 6px;
+                            background: root.save-ok ? Theme.ok : Theme.warn;
+                        }
+                    }
+                    Text {
+                        text: root.save-text;
+                        font-size: Theme.size-label;
+                        color: root.save-ok ? Theme.text-mid : Theme.warn;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------- toast ----------------
+    if root.toast-text != "": Toast {
+        x: root.width - self.width - Theme.s4;
+        y: root.height - self.height - 24px - Theme.s4;
+        text: root.toast-text;
+        warning: root.toast-warning;
+        dismiss => { root.dismiss-toast(); }
+    }
+
+    // ---------------- delete-scene confirmation ----------------
+    if root.confirm-scene >= 0: Rectangle {
+        background: Theme.scrim;
+        TouchArea { }
+        dialog := Rectangle {
+            width: 420px;
+            height: body.preferred-height;
+            background: Theme.ink-900;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: Theme.shadow;
+            body := VerticalLayout {
+                padding: Theme.s6;
+                spacing: Theme.s4;
+                Text {
+                    text: "Szene löschen?";
+                    font-size: Theme.size-title;
+                    font-weight: 700;
+                    color: Theme.text-hi;
+                }
+                Text {
+                    text: "Die Szene und ihre Anordnung werden entfernt. Quellen, die in anderen Szenen vorkommen, bleiben erhalten. Das lässt sich nicht rückgängig machen.";
+                    font-size: Theme.size-body;
+                    color: Theme.text-mid;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Theme.s2;
+                    Button {
+                        text: "Abbrechen";
+                        clicked => { root.confirm-scene = -1; }
+                    }
+                    Button {
+                        text: "Löschen";
+                        primary: true;
+                        clicked => {
+                            root.remove-scene(root.confirm-scene);
+                            root.confirm-scene = -1;
+                        }
+                    }
+                }
+            }
+            CrestCut { x: parent.width - self.width; y: 0; behind: Theme.ink-950; edge: Theme.line-strong; }
+        }
+    }
+}

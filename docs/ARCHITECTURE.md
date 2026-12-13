@@ -94,12 +94,12 @@ bei Bedarf dupliziert oder verworfen, nie das Audio gedehnt.
 |---|---|---|---|
 | `crest-core` | Szenen, Quellen, Gruppen, Transform, Profile, Validierung, sichere Speicherung | alle | **umgesetzt + getestet** |
 | `crest-audio` | Gain, Pegelmesser, Noise Gate, Kompressor | alle | **umgesetzt + getestet** |
-| `crest-platform` | Credential Manager, GPU-/Monitor-Erkennung über DXGI | Windows | **umgesetzt**, kompiliert für Windows, Laufzeittest in CI |
+| `crest-platform` | Credential Manager, GPU-/Monitor-Erkennung über DXGI, Prozess-RAM | Windows | **umgesetzt**, Laufzeittest in CI |
 | `crest-render` | D3D11-Compositor, Vorschau | Windows | Stage 4 |
 | `crest-capture` | WGC, DXGI Duplication, Webcam (Media Foundation) | Windows | Stage 4/5 |
 | `crest-encode` | FFmpeg-Anbindung, Encoder-Erkennung | Windows | Stage 7 |
 | `crest-output` | Aufnahme-Muxer, RTMP/SRT, Reconnect | Windows | Stage 7/8 |
-| `crest-app` | Slint-Oberfläche, Verdrahtung | Windows | Stage 3 |
+| `crest-app` | Slint-Oberfläche, Verdrahtung, Speicherort | Windows (läuft zum Testen auch unter Linux) | **Stage 3 umgesetzt** |
 
 Plattformunabhängige Logik wird bewusst von Windows-Code getrennt: so lässt
 sie sich überall testen, und der Windows-Teil bleibt dünn.

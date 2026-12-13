@@ -1,0 +1,56 @@
+// Crest icon set: 16×16 grid, 1.5 px stroke, square caps, no fills.
+// Angular shapes on purpose — they match the crest cut.
+
+export global Icons {
+    out property <string> plus: "M8 3 L8 13 M3 8 L13 8";
+    out property <string> duplicate: "M5.5 5.5 L13 5.5 L13 13 L5.5 13 Z M3 10.5 L3 3 L10.5 3";
+    out property <string> rename: "M3 13 L3 10.5 L10.5 3 L13 5.5 L5.5 13 Z M9 4.5 L11.5 7";
+    out property <string> trash: "M3 4.5 L13 4.5 M6 4.5 L6 3 L10 3 L10 4.5 M4.5 4.5 L5 13 L11 13 L11.5 4.5";
+    out property <string> up: "M8 13 L8 3 M4 7 L8 3 L12 7";
+    out property <string> down: "M8 3 L8 13 M4 9 L8 13 L12 9";
+    out property <string> eye: "M1.5 8 L5 4.5 L11 4.5 L14.5 8 L11 11.5 L5 11.5 Z M6.5 6.5 L9.5 6.5 L9.5 9.5 L6.5 9.5 Z";
+    out property <string> eye-off: "M1.5 8 L5 4.5 L11 4.5 L14.5 8 L11 11.5 L5 11.5 Z M2.5 13.5 L13.5 2.5";
+    out property <string> lock: "M4 7.5 L12 7.5 L12 13.5 L4 13.5 Z M5.5 7.5 L5.5 4.5 L6.5 3 L9.5 3 L10.5 4.5 L10.5 7.5";
+    out property <string> unlock: "M4 7.5 L12 7.5 L12 13.5 L4 13.5 Z M5.5 7.5 L5.5 4.5 L6.5 3 L9.5 3 L10.5 4.5";
+    out property <string> close: "M4 4 L12 12 M12 4 L4 12";
+    // Source types
+    out property <string> display: "M2 3 L14 3 L14 11 L2 11 Z M6 13.5 L10 13.5 M8 11 L8 13.5";
+    out property <string> window: "M2 3 L14 3 L14 13 L2 13 Z M2 5.5 L14 5.5";
+    out property <string> game: "M2 6 L4 4 L12 4 L14 6 L14 11 L12 12 L10 10 L6 10 L4 12 L2 11 Z M5 6.5 L5 9 M3.75 7.75 L6.25 7.75 M10.5 7.75 L11.5 7.75";
+    out property <string> webcam: "M2 4.5 L10.5 4.5 L10.5 11.5 L2 11.5 Z M10.5 7 L14 5 L14 11 L10.5 9";
+    out property <string> image: "M2 3 L14 3 L14 13 L2 13 Z M2 11 L6 7 L9 10 L11 8 L14 11 M10.5 5.5 L11.5 5.5";
+    out property <string> video: "M2 3 L14 3 L14 13 L2 13 Z M6.5 5.5 L10.5 8 L6.5 10.5 Z";
+    out property <string> text: "M3 4 L3 3 L13 3 L13 4 M8 3 L8 13 M6 13 L10 13";
+    out property <string> mic: "M6 2.5 L10 2.5 L10 9 L6 9 Z M3.5 7.5 L3.5 9 L5.5 11.5 L10.5 11.5 L12.5 9 L12.5 7.5 M8 11.5 L8 14 M5.5 14 L10.5 14";
+    out property <string> speaker: "M2 6 L5 6 L9 3 L9 13 L5 10 L2 10 Z M11.5 5.5 L12.5 8 L11.5 10.5 M13 3.5 L15 8 L13 12.5";
+    out property <string> group: "M2 4 L6.5 4 L8 5.5 L14 5.5 L14 13 L2 13 Z";
+
+    // Maps SourceKind::type_name() to an icon.
+    public pure function for-kind(kind: string) -> string {
+        if kind == "display" { return display; }
+        if kind == "window" { return window; }
+        if kind == "game" { return game; }
+        if kind == "webcam" { return webcam; }
+        if kind == "image" { return image; }
+        if kind == "video" { return video; }
+        if kind == "text" { return text; }
+        if kind == "audio_input" { return mic; }
+        if kind == "audio_output" { return speaker; }
+        if kind == "group" { return group; }
+        return window;
+    }
+}
+
+export component Icon inherits Path {
+    in property <string> d;
+    in property <brush> color;
+    width: 16px;
+    height: 16px;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    commands: root.d;
+    stroke: root.color;
+    stroke-width: 1.5px;
+    stroke-line-cap: square;
+    fill: transparent;
+}

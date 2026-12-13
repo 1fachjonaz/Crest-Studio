@@ -1,0 +1,52 @@
+// Design tokens — see docs/DESIGN-SYSTEM.md. No colour, size or duration
+// may appear in the UI that is not defined here.
+
+export global Theme {
+    // Surfaces
+    out property <color> ink-950: #0B0F1A;
+    out property <color> ink-900: #101522;
+    out property <color> ink-800: #171D2E;
+    out property <color> ink-700: #222A3F;
+    out property <color> line: #2A3350;
+    out property <color> line-strong: #3A4566;
+    // Text
+    out property <color> text-hi: #D9E0EB;
+    out property <color> text-mid: #9AA5BC;
+    out property <color> text-low: #6B7691;
+    // Accent and status
+    in-out property <color> moon: #F2C14E;
+    in-out property <color> moon-dim: #8C7234;
+    out property <color> live: #FF3D4F;
+    out property <color> ok: #4FD1A5;
+    out property <color> warn: #FF9F43;
+    out property <color> info: #7AB8FF;
+    out property <color> shadow: #05070D;
+    out property <color> scrim: #0B0F1ACC;
+
+    // Type
+    out property <string> font-ui: "M PLUS 1p";
+    out property <string> font-mono: "JetBrains Mono";
+    out property <length> size-body: 13px;
+    out property <length> size-label: 11px;
+    out property <length> size-title: 18px;
+    out property <length> size-mono: 12px;
+
+    // Spacing (4 px grid)
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s6: 24px;
+    out property <length> s8: 32px;
+
+    out property <length> row: 28px;
+    out property <length> toolbar: 36px;
+    out property <length> cut-panel: 8px;
+    out property <length> cut-button: 6px;
+    out property <length> radius: 2px;
+
+    // Motion
+    out property <duration> fast: 90ms;
+    out property <duration> base: 160ms;
+    out property <duration> scene: 220ms;
+}
