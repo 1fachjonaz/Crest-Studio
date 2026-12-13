@@ -141,7 +141,8 @@ die noch nicht gebaut sind, erscheinen gar nicht – keine Platzhalter-Buttons.
 
 - Dialoge: max. 560 px breit, Titel links, Aktionen rechts unten, primäre
   Aktion ganz rechts. `Esc` schließt, `Enter` bestätigt.
-- Toasts: unten rechts, 320 px, max. 3 gleichzeitig, verschwinden nach 5 s –
+- Toasts: unten links über dem Quellen-Panel (die Vorschau liegt als natives
+  Fenster über allem rechts), 272 px, verschwinden nach 5 s (Warnungen 8 s) –
   Warnungen während des Streams bleiben stehen, bis sie gelesen sind.
 
 ## Illustrationen und Maskottchen

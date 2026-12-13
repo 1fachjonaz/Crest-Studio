@@ -7,8 +7,8 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
 | 1 | Repo-Inspektion, Architektur | ✅ fertig – `docs/ARCHITECTURE.md` |
 | 2 | Workspace, Build, CI | ✅ fertig – Cargo-Workspace, GitHub Actions (Windows + Linux) |
 | 3 | Fenster + Design-System | ✅ fertig – `crest-app` (Slint), Design-Tokens, eigene Icons, Szenen-/Quellen-Panel, Autosave, RAM-Anzeige |
-| 4 | Rendering + Vorschau | ⬜ offen |
-| 5 | Szenen + Quellen | 🟡 Datenmodell fertig (`crest-core`), Capture fehlt |
+| 4 | Rendering + Vorschau | ✅ fertig – `crest-render`: D3D11-Compositor, Live-Vorschau, Bildschirmaufnahme (DXGI), Bilder (WIC) |
+| 5 | Szenen + Quellen | 🟡 Modell + Bildschirm/Bild fertig; Fenster, Spiel, Webcam, Video, Text, Quellen-Einstellungen fehlen |
 | 6 | Audio | 🟡 DSP fertig (`crest-audio`: Gain, Pegel, Gate, Kompressor), WASAPI + RNNoise fehlen |
 | 7 | Aufnahme | 🟡 Profile + Validierung fertig, Encoder/Muxer fehlen |
 | 8 | Streaming | 🟡 Profile + sichere Key-Speicherung fertig, Ausgabe fehlt |
@@ -25,8 +25,16 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
   umbenennen, ein-/ausblenden, sperren, verschieben, entfernen. Alles wird
   sofort nach `%APPDATA%\Crest Studios\scenes\standard.json` gespeichert.
   Kaputte Dateien werden beiseitegelegt, nie überschrieben.
-- **Noch nicht:** Das Vorschaubild selbst (Stage 4), Einstellungsdialoge für
-  Quellen (welches Fenster, welche Webcam – Stage 5), Gruppieren per Maus.
+- **Live-Vorschau (Stage 4):** Die aktive Szene wird auf der GPU
+  zusammengesetzt (Position, Skalierung, Drehung, Zuschnitt, Gruppen,
+  Transparenz) und direkt in einem eigenen Vorschaufenster angezeigt – ohne
+  Umweg über den Arbeitsspeicher. **Bildschirm**-Quellen zeigen den
+  Hauptmonitor live und werden beim Hinzufügen automatisch eingepasst.
+  **Bild**-Quellen werden angezeigt, sobald ein Pfad gesetzt ist.
+  Statusleiste: Render-FPS, Zeit pro Frame, Grafikkarte.
+- **Noch nicht:** Mauszeiger in der Bildschirmaufnahme, Monitorauswahl,
+  Bild-Auswahldialog (Stage 5); Fenster, Spiel, Webcam, Video, Text werden
+  noch nicht gerendert; Items in der Vorschau mit der Maus verschieben.
 
 - **Szenensammlung:** Szenen anlegen, umbenennen, löschen, verschieben,
   duplizieren; Quellen (Bildschirm, Fenster, Spiel, Webcam, Bild, Video, Text,
@@ -47,6 +55,7 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
 | Was | Ergebnis | Maschine |
 |---|---|---|
 | DSP-Kette (Gain → Gate → Kompressor → Meter), Stereo 48 kHz | 0,21 % eines CPU-Kerns (60 s Audio in 125 ms, Median aus 5 Läufen) | Cloud-VM, Intel Xeon 2,1 GHz, 13.12.2026 |
+| Compositor-Thread, 1 Bild-Quelle, 320×180 @ 30 FPS | 30,9 FPS, 0,27 ms CPU-Zeit pro Frame | GitHub-Windows-Runner, Software-Renderer (Microsoft Basic Render Driver), 13.12.2026 |
 | App im Leerlauf, Release-Build, 4 Szenen / 7 Quellen | ca. 58–61 MB privat, ca. 144–146 MB Arbeitssatz | Linux-VM unter Xvfb mit Software-OpenGL (Mesa llvmpipe), 13.12.2026 – **auf Windows nicht vergleichbar**, dort neu messen (Statusleiste) |
 
 Auf dem Ziel-PC nachmessen: `cargo run --release -p crest-audio --example dsp_bench`

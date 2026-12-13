@@ -61,6 +61,22 @@ Die Farbkonvertierung RGBA → NV12 passiert im Shader. Nur bei Software-Encodin
 (x264) wird ein Frame in den RAM gelesen – über einen Ring aus Staging-Texturen,
 damit die GPU nie auf die CPU wartet.
 
+### Umsetzung der Vorschau (Stage 4)
+
+- Die Layout-Mathematik (`crest-core::layout`) ist plattformunabhängig und
+  getestet: Jedes Item wird zu einer 2D-Matrix + Textur-Rechteck.
+- Der Render-Thread (`crest-render::engine`) bekommt bei jeder Änderung eine
+  Kopie der Szenensammlung, öffnet nur Quellen, die die aktive Szene zeigt,
+  und gibt unbenutzte nach 5 s wieder frei (spart GPU-Speicher, stoppt
+  Aufnahmen). Fehlgeschlagene Quellen werden alle 3 s neu versucht.
+- Ein Shader zeichnet alle Quads; Vertices entstehen aus `SV_VertexID`,
+  es gibt keine Vertex-Buffer. Shader werden beim Start mit `D3DCompile`
+  übersetzt (`d3dcompiler_47.dll` gehört zu Windows 10/11).
+- Das Vorschaufenster ist ein Kindfenster über der Leinwand (UI-Thread
+  besitzt es, der Render-Thread präsentiert). Es lässt Mausklicks zur App
+  durch. Dialoge, die darüber liegen müssten, blenden es kurz aus; Meldungen
+  erscheinen deshalb unten links.
+
 ## Datenfluss (Audio)
 
 ```
@@ -95,8 +111,8 @@ bei Bedarf dupliziert oder verworfen, nie das Audio gedehnt.
 | `crest-core` | Szenen, Quellen, Gruppen, Transform, Profile, Validierung, sichere Speicherung | alle | **umgesetzt + getestet** |
 | `crest-audio` | Gain, Pegelmesser, Noise Gate, Kompressor | alle | **umgesetzt + getestet** |
 | `crest-platform` | Credential Manager, GPU-/Monitor-Erkennung über DXGI, Prozess-RAM | Windows | **umgesetzt**, Laufzeittest in CI |
-| `crest-render` | D3D11-Compositor, Vorschau | Windows | Stage 4 |
-| `crest-capture` | WGC, DXGI Duplication, Webcam (Media Foundation) | Windows | Stage 4/5 |
+| `crest-render` | D3D11-Compositor, Vorschau-Swapchain, Bildschirmaufnahme, Bild-Loader, Render-Thread | Windows | **Stage 4 umgesetzt**, Pixel-Tests auf Windows-CI |
+| `crest-capture` | Fenster/Spiel (WGC), Webcam (Media Foundation) | Windows | Stage 5 (DXGI-Bildschirmaufnahme liegt bereits in `crest-render`) |
 | `crest-encode` | FFmpeg-Anbindung, Encoder-Erkennung | Windows | Stage 7 |
 | `crest-output` | Aufnahme-Muxer, RTMP/SRT, Reconnect | Windows | Stage 7/8 |
 | `crest-app` | Slint-Oberfläche, Verdrahtung, Speicherort | Windows (läuft zum Testen auch unter Linux) | **Stage 3 umgesetzt** |
