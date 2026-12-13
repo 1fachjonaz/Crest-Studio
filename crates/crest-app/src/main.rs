@@ -2,12 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod names;
+mod render_host;
 mod store;
 
 slint::include_modules!();
 
 use crest_core::profile::VideoSettings;
 use crest_core::{CoreError, ItemId, ItemKind, SceneCollection, SceneId};
+use render_host::RenderHost;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -37,6 +39,7 @@ struct Ctl {
     toast_timer: Rc<Timer>,
     scene_model: Rc<VecModel<SceneRow>>,
     item_model: Rc<VecModel<ItemRow>>,
+    render: Rc<RefCell<Option<RenderHost>>>,
 }
 
 /// Updates a list model row by row. Replacing the whole model would rebuild
@@ -170,6 +173,9 @@ impl Ctl {
             )
             .into(),
         );
+        if let Some(r) = self.render.borrow().as_ref() {
+            r.set_scene(c, active);
+        }
         let v = &app.video;
         ui.set_canvas_width(v.base.width as i32);
         ui.set_canvas_height(v.base.height as i32);
@@ -255,6 +261,7 @@ fn main() -> Result<(), slint::PlatformError> {
         toast_timer: Rc::new(Timer::default()),
         scene_model: Rc::new(VecModel::default()),
         item_model: Rc::new(VecModel::default()),
+        render: Rc::new(RefCell::new(None)),
     };
     ui.set_scenes(ModelRc::from(ctl.scene_model.clone()));
     ui.set_items(ModelRc::from(ctl.item_model.clone()));
@@ -331,8 +338,19 @@ fn main() -> Result<(), slint::PlatformError> {
             let (base, k) = names::default_source(&kind);
             let name = names::unique(base, a.coll().sources().iter().map(|s| s.name.as_str()));
             let scene = a.coll().active_scene();
+            let is_display = matches!(k, crest_core::SourceKind::Display { .. });
             let src = a.coll_mut().add_source(&name, k)?;
             let item = a.coll_mut().add_item(scene, src)?;
+            if is_display {
+                // Fill the canvas with the monitor, keeping its aspect ratio.
+                if let Some((mw, mh)) = render_host::primary_monitor_size() {
+                    let (cw, ch) = (a.video.base.width, a.video.base.height);
+                    a.coll_mut()
+                        .item_mut(scene, item)?
+                        .transform
+                        .fit_to(mw, mh, cw, ch);
+                }
+            }
             a.selected_item = Some(item);
             Ok(())
         })
@@ -408,13 +426,48 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    // ---- RAM in the status bar, every 2 s ----
+    // ---- status bar: RAM, render stats and source errors, every second ----
     update_ram(&ui);
-    let ram_timer = Timer::default();
-    let weak = ui.as_weak();
-    ram_timer.start(TimerMode::Repeated, Duration::from_secs(2), move || {
-        if let Some(ui) = weak.upgrade() {
-            update_ram(&ui);
+    let stats_timer = Timer::default();
+    let c = ctl.clone();
+    stats_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        let Some(ui) = c.ui.upgrade() else { return };
+        update_ram(&ui);
+        let errors = match c.render.borrow().as_ref() {
+            Some(r) => {
+                ui.set_render_text(r.status().into());
+                r.take_errors()
+            }
+            None => Vec::new(),
+        };
+        if let Some(last) = errors.last() {
+            c.toast(last, true);
+        }
+    });
+
+    // ---- preview: start once the native window exists, then keep it aligned ----
+    let preview_timer = Timer::default();
+    let c = ctl.clone();
+    let mut start_failed = false;
+    preview_timer.start(TimerMode::Repeated, Duration::from_millis(30), move || {
+        let Some(ui) = c.ui.upgrade() else { return };
+        if c.render.borrow().is_none() && !start_failed {
+            let video = c.app.borrow().video.clone();
+            match RenderHost::start(&ui, &video) {
+                Ok(Some(host)) => {
+                    *c.render.borrow_mut() = Some(host);
+                    ui.set_preview_message(SharedString::new());
+                    c.refresh(); // sends the current scene
+                }
+                Ok(None) => {} // window not created yet
+                Err(e) => {
+                    start_failed = true;
+                    ui.set_preview_message(format!("Vorschau nicht verfügbar: {e}").into());
+                }
+            }
+        }
+        if let Some(r) = c.render.borrow().as_ref() {
+            r.sync_geometry(&ui);
         }
     });
 
@@ -422,11 +475,23 @@ fn main() -> Result<(), slint::PlatformError> {
     let shot_timer = Timer::default();
     if let Ok(path) = std::env::var("CREST_SCREENSHOT") {
         let weak = ui.as_weak();
+        let delay = std::env::var("CREST_SCREENSHOT_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1500);
+        let c = ctl.clone();
         shot_timer.start(
             TimerMode::SingleShot,
-            Duration::from_millis(1500),
+            Duration::from_millis(delay),
             move || {
+                if let Some(r) = c.render.borrow().as_ref() {
+                    eprintln!("render: {}", r.status());
+                    for e in r.take_errors() {
+                        eprintln!("source error: {e}");
+                    }
+                }
                 if let Some(ui) = weak.upgrade() {
+                    eprintln!("preview message: {:?}", ui.get_preview_message().as_str());
                     update_ram(&ui);
                     match ui.window().take_snapshot() {
                         Ok(buf) => {
@@ -454,5 +519,9 @@ fn main() -> Result<(), slint::PlatformError> {
         );
     }
 
-    ui.run()
+    ui.show()?;
+    slint::run_event_loop()?;
+    // Stop rendering and remove the preview window before the main window goes.
+    ctl.render.borrow_mut().take();
+    ui.hide()
 }

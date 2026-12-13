@@ -102,6 +102,18 @@ export component MainWindow inherits Window {
     in property <bool> save-ok: true;
     in property <string> toast-text;
     in property <bool> toast-warning;
+    in property <string> render-text;
+    in property <string> preview-message: "Vorschau startet …";
+
+    // Canvas rectangle in window coordinates (logical px) — the native
+    // preview window is placed exactly over it.
+    out property <length> canvas-x: canvas.absolute-position.x;
+    out property <length> canvas-y: canvas.absolute-position.y;
+    out property <length> canvas-w: canvas.width;
+    out property <length> canvas-h: canvas.height;
+    // The native preview sits above all Slint content, so it hides while
+    // something must be drawn on top of it.
+    out property <bool> preview-blocked: root.confirm-scene >= 0;
 
     // ---- actions ----
     callback select-scene(int);
@@ -390,7 +402,7 @@ export component MainWindow inherits Window {
                             horizontal-alignment: center;
                         }
                         Text {
-                            text: "Das Bild wird ab Stage 4 gerendert.\nSzenen und Quellen werden schon jetzt gespeichert.";
+                            text: root.preview-message;
                             font-size: Theme.size-body;
                             color: Theme.text-mid;
                             horizontal-alignment: center;
@@ -439,6 +451,14 @@ export component MainWindow inherits Window {
                     color: Theme.text-mid;
                     vertical-alignment: center;
                 }
+                Text {
+                    horizontal-stretch: 0;
+                    text: root.render-text;
+                    font-family: Theme.font-mono;
+                    font-size: Theme.size-mono;
+                    color: Theme.text-mid;
+                    vertical-alignment: center;
+                }
                 Rectangle { horizontal-stretch: 1; }
                 HorizontalLayout {
                     horizontal-stretch: 0;
@@ -463,9 +483,11 @@ export component MainWindow inherits Window {
     }
 
     // ---------------- toast ----------------
+    // Bottom-left, over the sources panel: never covered by the preview.
     if root.toast-text != "": Toast {
-        x: root.width - self.width - Theme.s4;
-        y: root.height - self.height - 24px - Theme.s4;
+        x: Theme.s2;
+        y: root.height - self.height - 24px - Theme.s3;
+        width: 272px;
         text: root.toast-text;
         warning: root.toast-warning;
         dismiss => { root.dismiss-toast(); }

@@ -1,0 +1,86 @@
+{
+ "format": "crest-scene-collection",
+ "version": 1,
+ "data": {
+  "name": "CI",
+  "next_id": 100,
+  "sources": [
+   {
+    "id": 1,
+    "name": "Bildschirm",
+    "kind": {
+     "type": "display",
+     "monitor": null,
+     "capture_cursor": true
+    },
+    "volume": 1.0,
+    "muted": false,
+    "tracks": 1
+   },
+   {
+    "id": 2,
+    "name": "Testbild",
+    "kind": {
+     "type": "image",
+     "path": "__FIXTURE__"
+    },
+    "volume": 1.0,
+    "muted": false,
+    "tracks": 1
+   }
+  ],
+  "scenes": [
+   {
+    "id": 10,
+    "name": "Rauchtest",
+    "items": [
+     {
+      "id": 20,
+      "kind": {
+       "type": "source",
+       "source": 1
+      },
+      "transform": {
+       "x": 240,
+       "y": 0,
+       "scale_x": 1.40625,
+       "scale_y": 1.40625,
+       "rotation_deg": 0,
+       "crop": {
+        "left": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0
+       }
+      },
+      "visible": true,
+      "locked": false
+     },
+     {
+      "id": 21,
+      "kind": {
+       "type": "source",
+       "source": 2
+      },
+      "transform": {
+       "x": 80,
+       "y": 80,
+       "scale_x": 120,
+       "scale_y": 120,
+       "rotation_deg": 15,
+       "crop": {
+        "left": 0,
+        "top": 0,
+        "right": 0,
+        "bottom": 0
+       }
+      },
+      "visible": true,
+      "locked": false
+     }
+    ]
+   }
+  ],
+  "active_scene": 10
+ }
+}

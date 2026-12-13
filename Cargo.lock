@@ -851,6 +851,8 @@ version = "0.1.0"
 dependencies = [
  "crest-core",
  "crest-platform",
+ "crest-render",
+ "raw-window-handle",
  "slint",
  "slint-build",
 ]
@@ -3989,6 +3991,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]
