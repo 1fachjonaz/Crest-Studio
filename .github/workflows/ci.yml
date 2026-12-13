@@ -38,7 +38,7 @@ jobs:
           (Get-Content .github/ci/standard.json -Raw).Replace("__FIXTURE__", $fixture) | Set-Content (Join-Path $d "scenes/standard.json")
           $env:CREST_DATA_DIR = $d
           $env:CREST_SCREENSHOT = Join-Path $d "ui.ppm"
-          $env:CREST_SCREENSHOT_DELAY_MS = "9000"
+          $env:CREST_SCREENSHOT_DELAY_MS = "16000"
           $env:CREST_GEOMETRY_FILE = Join-Path $d "preview-rect.txt"
           $p = Start-Process target/release/crest-studios.exe -PassThru -RedirectStandardError (Join-Path $d "stderr.txt")
           Start-Sleep -Seconds 4
