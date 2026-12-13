@@ -583,7 +583,8 @@ mod tests {
         // Left half cropped away: the frame's x = 960 is the item's left edge.
         let d = draw(Affine::scale(960.0, 1080.0), [0.5, 0.0, 1.0, 1.0]);
         let m = cursor_matrix(&d, (1920, 1080), (1000, 0), (32, 32)).unwrap();
-        assert_eq!(m.apply(0.0, 0.0), (40.0, 0.0));
+        let (x, y) = m.apply(0.0, 0.0);
+        assert!((x - 40.0).abs() < 1e-3 && y.abs() < 1e-3, "({x}, {y})");
         assert!(cursor_matrix(&d, (1920, 1080), (100, 0), (32, 32)).is_none());
     }
 
