@@ -9,6 +9,7 @@ pub mod error;
 pub mod persist;
 pub mod profile;
 pub mod scene;
+pub mod services;
 pub mod source;
 pub mod transform;
 

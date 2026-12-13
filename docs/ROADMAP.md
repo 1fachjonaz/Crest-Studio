@@ -27,6 +27,9 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
 - **Audio-Filter:** Lautstärke ohne Knacken, Pegelmesser mit Clip-Anzeige,
   Noise Gate mit Hold, Kompressor mit Soft-Knee.
 - **Stream-Keys** im Windows Credential Manager.
+- **Twitch-App registriert** (öffentlicher Client, Client-ID im Code unter
+  `crest-core::services`). Der Gerätecode-Login wurde am 13.12.2026 gegen
+  Twitch getestet; der Login-Ablauf in der App folgt in Stage 8.
 - **GPU- und Monitor-Erkennung** über DXGI.
 
 ## Gemessen
