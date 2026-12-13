@@ -44,10 +44,24 @@ jobs:
           Start-Sleep -Seconds 4
           # Click into the middle of the preview and drag 100 px to the right:
           # proves mouse input passes through the native preview window.
-          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.UIntPtr e);'
+          Add-Type -Namespace W -Name U -MemberDefinition @'
+          [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+          [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.UIntPtr e);
+          [DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr h, System.IntPtr after, int x, int y, int cx, int cy, uint f);
+          [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+          [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(System.Drawing.Point p);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);
+          '@ -ReferencedAssemblies System.Drawing.Primitives
+          # The runner's console window may sit on top: bring Crest to the front.
+          $p.Refresh()
+          [W.U]::SetWindowPos($p.MainWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 3) | Out-Null
+          [W.U]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+          Start-Sleep -Milliseconds 500
           $r = (Get-Content (Join-Path $d "preview-rect.txt")).Split(" ") | ForEach-Object { [int]$_ }
           $cx = [int](($r[0] + $r[2]) / 2); $cy = [int](($r[1] + $r[3]) / 2)
-          Write-Host "preview on screen: $r, pressing at $cx,$cy"
+          $under = [W.U]::WindowFromPoint((New-Object System.Drawing.Point $cx, $cy))
+          $owner = 0; [W.U]::GetWindowThreadProcessId($under, [ref]$owner) | Out-Null
+          Write-Host "preview on screen: $r, pressing at $cx,$cy; window there belongs to pid $owner (crest = $($p.Id))""
           [W.U]::SetCursorPos($cx, $cy); Start-Sleep -Milliseconds 300
           [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
           for ($i = 1; $i -le 20; $i++) { [W.U]::SetCursorPos($cx + $i * 5, $cy); Start-Sleep -Milliseconds 30 }
