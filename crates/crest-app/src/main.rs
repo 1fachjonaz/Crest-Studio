@@ -23,6 +23,7 @@ struct App {
     video: VideoSettings,
     selected_item: Option<ItemId>,
     monitors: props::MonitorList,
+    windows: Vec<crest_platform::window_list::WindowInfo>,
     drag: Option<props::Drag>,
 }
 
@@ -171,6 +172,31 @@ impl Ctl {
         });
     }
 
+    fn selected_is_window(&self) -> bool {
+        let a = self.app.borrow();
+        let scene = a.coll().active_scene();
+        a.selected_item
+            .and_then(|i| a.coll().item(scene, i).ok()?.source())
+            .and_then(|s| a.coll().source(s).ok())
+            .is_some_and(|s| {
+                matches!(
+                    s.kind,
+                    crest_core::SourceKind::Window { .. } | crest_core::SourceKind::Game { .. }
+                )
+            })
+    }
+
+    /// Re-reads the list of open windows for the window/game picker.
+    fn reload_windows(&self) {
+        let list = props::window_list();
+        if let Some(ui) = self.ui.upgrade() {
+            let labels: Vec<SharedString> = list.iter().map(|w| w.label().into()).collect();
+            ui.set_windows(ModelRc::new(VecModel::from(labels)));
+        }
+        self.app.borrow_mut().windows = list;
+        self.refresh();
+    }
+
     fn refresh(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let sizes = self.sizes();
@@ -220,6 +246,7 @@ impl Ctl {
             app.selected_item,
             &sizes,
             &app.monitors,
+            &app.windows,
         ));
         if let Some(r) = self.render.borrow().as_ref() {
             r.set_scene(c, active);
@@ -306,6 +333,7 @@ fn main() -> Result<(), slint::PlatformError> {
             video: VideoSettings::default(),
             selected_item: None,
             monitors: props::monitor_list(),
+            windows: Vec::new(),
             drag: None,
         })),
         ui: ui.as_weak(),
@@ -388,7 +416,11 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_select_item(move |id| {
         if c.app.borrow().selected_item != Some(iid(id)) {
             c.app.borrow_mut().selected_item = Some(iid(id));
-            c.refresh();
+            if c.selected_is_window() {
+                c.reload_windows();
+            } else {
+                c.refresh();
+            }
         }
     });
     let c = ctl.clone();
@@ -412,7 +444,10 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             a.selected_item = Some(item);
             Ok(())
-        })
+        });
+        if c.selected_is_window() {
+            c.reload_windows();
+        }
     });
     let c = ctl.clone();
     ui.on_rename_item(move |id, name| {
@@ -557,11 +592,29 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     let c = ctl.clone();
     ui.on_set_cursor(move |on| {
-        c.edit_source(|k| {
-            if let crest_core::SourceKind::Display { capture_cursor, .. } = k {
-                *capture_cursor = on;
-            }
+        c.edit_source(|k| match k {
+            crest_core::SourceKind::Display { capture_cursor, .. }
+            | crest_core::SourceKind::Window { capture_cursor, .. } => *capture_cursor = on,
+            _ => {}
         })
+    });
+    let c = ctl.clone();
+    ui.on_refresh_windows(move || c.reload_windows());
+    let c = ctl.clone();
+    ui.on_set_window(move |i| {
+        let picked = c
+            .app
+            .borrow()
+            .windows
+            .get(i.max(0) as usize)
+            .map(props::target_for);
+        if let Some(t) = picked {
+            c.edit_source(|k| match k {
+                crest_core::SourceKind::Window { target, .. }
+                | crest_core::SourceKind::Game { target } => *target = t,
+                _ => {}
+            });
+        }
     });
 
     // ---- preview: click selects, drag moves ----

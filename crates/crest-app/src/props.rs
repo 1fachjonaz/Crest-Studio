@@ -7,6 +7,48 @@ use crest_core::layout::{draw_bounds, hit_test, render_list, snap_offset, Affine
 use crest_core::{ItemId, ItemKind, SceneCollection, SceneId, SourceId, SourceKind, Transform};
 use std::collections::HashMap;
 
+/// Open windows for the window/game picker.
+pub fn window_list() -> Vec<crest_platform::window_list::WindowInfo> {
+    crest_platform::window_list::list_windows().unwrap_or_default()
+}
+
+/// What a saved window target looks like to the user.
+fn target_text(t: &crest_core::source::WindowMatch) -> String {
+    match (&t.title, t.executable.is_empty()) {
+        (None, true) => "Noch kein Fenster gewählt.".into(),
+        (Some(title), true) => format!("Gewählt: {title}"),
+        (None, false) => format!("Gewählt: {}", t.executable),
+        (Some(title), false) => format!("Gewählt: {title} — {}", t.executable),
+    }
+}
+
+/// Saved target for a picked window. The handle is not stored: it changes
+/// every time the program starts.
+pub fn target_for(w: &crest_platform::window_list::WindowInfo) -> crest_core::source::WindowMatch {
+    crest_core::source::WindowMatch {
+        executable: w.executable.clone(),
+        class: Some(w.class.clone()),
+        title: Some(w.title.clone()),
+    }
+}
+
+fn window_index(
+    windows: &[crest_platform::window_list::WindowInfo],
+    t: &crest_core::source::WindowMatch,
+) -> i32 {
+    if t.executable.is_empty() && t.title.is_none() {
+        return -1;
+    }
+    crest_platform::window_list::best_match(
+        windows,
+        &t.executable,
+        t.class.as_deref(),
+        t.title.as_deref(),
+    )
+    .map(|i| i as i32)
+    .unwrap_or(-1)
+}
+
 /// Monitor choices for the dropdown: `None` = primary monitor.
 pub type MonitorList = Vec<(Option<String>, String)>;
 
@@ -35,10 +77,12 @@ pub fn build(
     selected: Option<ItemId>,
     sizes: &HashMap<SourceId, (u32, u32)>,
     monitors: &MonitorList,
+    windows: &[crest_platform::window_list::WindowInfo],
 ) -> Props {
     let Some(item) = selected.and_then(|id| coll.item(scene, id).ok()) else {
         return Props {
             monitor_index: -1,
+            window_index: -1,
             ..Default::default()
         };
     };
@@ -56,6 +100,7 @@ pub fn build(
         cr: t.crop.right.to_string().into(),
         cb: t.crop.bottom.to_string().into(),
         monitor_index: -1,
+        window_index: -1,
         ..Default::default()
     };
     match &item.kind {
@@ -83,6 +128,18 @@ pub fn build(
                             .unwrap_or(-1);
                     }
                     SourceKind::Image { path } => p.path = path.to_string_lossy().as_ref().into(),
+                    SourceKind::Window {
+                        target,
+                        capture_cursor,
+                    } => {
+                        p.cursor = *capture_cursor;
+                        p.target_text = target_text(target).into();
+                        p.window_index = window_index(windows, target);
+                    }
+                    SourceKind::Game { target } => {
+                        p.target_text = target_text(target).into();
+                        p.window_index = window_index(windows, target);
+                    }
                     _ => {}
                 }
             }
@@ -310,11 +367,46 @@ mod tests {
             Some(it),
             &HashMap::from([(src, (2560, 1440))]),
             &monitors,
+            &[],
         );
         assert!(p.has_item && !p.is_group && p.cursor);
         assert_eq!(p.monitor_index, 1);
         assert_eq!(p.size_text.as_str(), "2560 × 1440 px");
         assert_eq!(p.sw.as_str(), "100");
-        assert!(!build(&c, s, None, &HashMap::new(), &monitors).has_item);
+        assert!(!build(&c, s, None, &HashMap::new(), &monitors, &[]).has_item);
+    }
+
+    #[test]
+    fn props_for_window_source_find_the_running_window() {
+        use crest_platform::window_list::WindowInfo;
+        let mut c = SceneCollection::new("C", "S").unwrap();
+        let s = c.active_scene();
+        let wins = vec![
+            WindowInfo {
+                hwnd: 1,
+                title: "Editor".into(),
+                class: "Notepad".into(),
+                executable: "notepad.exe".into(),
+            },
+            WindowInfo {
+                hwnd: 2,
+                title: "Minecraft 1.21".into(),
+                class: "GLFW30".into(),
+                executable: "javaw.exe".into(),
+            },
+        ];
+        let target = target_for(&wins[1]);
+        let src = c.add_source("Spiel", SourceKind::Game { target }).unwrap();
+        let it = c.add_item(s, src).unwrap();
+        let p = build(&c, s, Some(it), &HashMap::new(), &vec![], &wins);
+        assert_eq!(p.window_index, 1);
+        assert_eq!(
+            p.target_text.as_str(),
+            "Gewählt: Minecraft 1.21 — javaw.exe"
+        );
+        // Not running any more: no list entry, but the saved target is still shown.
+        let p = build(&c, s, Some(it), &HashMap::new(), &vec![], &wins[..1]);
+        assert_eq!(p.window_index, -1);
+        assert!(p.target_text.contains("Minecraft"));
     }
 }

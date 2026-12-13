@@ -45,6 +45,8 @@ export struct Props {
     monitor-index: int,
     cursor: bool,
     path: string,
+    window-index: int,
+    target-text: string,
 }
 
 struct KindEntry {
@@ -129,6 +131,7 @@ export component MainWindow inherits Window {
     in property <string> render-text;
     in property <Props> props;
     in property <[string]> monitors;
+    in property <[string]> windows;
     in property <string> preview-message: "Vorschau startet …";
 
     // Canvas rectangle in window coordinates (logical px) — the native
@@ -162,6 +165,8 @@ export component MainWindow inherits Window {
     callback pick-image();
     callback set-monitor(int);
     callback set-cursor(bool);
+    callback refresh-windows();
+    callback set-window(int);
     // Canvas pixel coordinates.
     callback preview-press(float, float);
     callback preview-drag(float, float);
@@ -590,7 +595,40 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            if !root.props.is-group && root.props.kind != "display" && root.props.kind != "image": Text {
+                            if root.props.kind == "window" || root.props.kind == "game": SectionLabel {
+                                text: root.props.kind == "game" ? "SPIEL" : "FENSTER";
+                            }
+                            if root.props.kind == "window" || root.props.kind == "game": Dropdown {
+                                options: root.windows;
+                                current: root.props.window-index;
+                                selected(i) => { root.set-window(i); }
+                            }
+                            if root.props.kind == "window" || root.props.kind == "game": Text {
+                                text: root.props.target-text;
+                                font-size: Theme.size-label;
+                                color: Theme.text-low;
+                                wrap: word-wrap;
+                            }
+                            if root.props.kind == "window" || root.props.kind == "game": HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: "Liste aktualisieren";
+                                    clicked => { root.refresh-windows(); }
+                                }
+                            }
+                            if root.props.kind == "window": Toggle {
+                                text: "Mauszeiger aufnehmen";
+                                checked: root.props.cursor;
+                                toggled(on) => { root.set-cursor(on); }
+                            }
+                            if root.props.kind == "game": Text {
+                                text: "Spiele werden über ihr Fenster aufgenommen. Am zuverlässigsten im Modus „Randloses Fenster“ – exklusives Vollbild kann je nach Spiel schwarz bleiben.";
+                                font-size: Theme.size-label;
+                                color: Theme.text-low;
+                                wrap: word-wrap;
+                            }
+
+                            if !root.props.is-group && root.props.kind != "display" && root.props.kind != "image" && root.props.kind != "window" && root.props.kind != "game": Text {
                                 text: root.props.kind == "audio_input" || root.props.kind == "audio_output"
                                     ? "Audio-Quellen bekommen ihre Einstellungen mit dem Audio-Mixer (Stage 6)."
                                     : "Diese Quellenart zeigt noch kein Bild. Sie kommt in Stage 5b.";

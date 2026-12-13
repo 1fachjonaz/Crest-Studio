@@ -8,7 +8,7 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
 | 2 | Workspace, Build, CI | ✅ fertig – Cargo-Workspace, GitHub Actions (Windows + Linux) |
 | 3 | Fenster + Design-System | ✅ fertig – `crest-app` (Slint), Design-Tokens, eigene Icons, Szenen-/Quellen-Panel, Autosave, RAM-Anzeige |
 | 4 | Rendering + Vorschau | ✅ fertig – `crest-render`: D3D11-Compositor, Live-Vorschau, Bildschirmaufnahme (DXGI), Bilder (WIC) |
-| 5 | Szenen + Quellen | 🟡 5a fertig: Eigenschaften-Panel, Quellen-Einstellungen, Mauszeiger, Auswählen/Ziehen in der Vorschau. 5b offen: Fenster, Spiel, Webcam, Video, Text |
+| 5 | Szenen + Quellen | 🟡 5a + Fenster/Spiel fertig. Offen: Webcam, Video, Text, Größe per Anfasser |
 | 6 | Audio | 🟡 DSP fertig (`crest-audio`: Gain, Pegel, Gate, Kompressor), WASAPI + RNNoise fehlen |
 | 7 | Aufnahme | 🟡 Profile + Validierung fertig, Encoder/Muxer fehlen |
 | 8 | Streaming | 🟡 Profile + sichere Key-Speicherung fertig, Ausgabe fehlt |
@@ -43,7 +43,15 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
   Umrandung, die nur in der Vorschau erscheint, nie in Aufnahme oder Stream.
 - **Mauszeiger** wird in der Bildschirmaufnahme mitgezeichnet (farbige,
   schwarz-weiße und maskierte Zeiger).
-- **Noch nicht:** Fenster, Spiel, Webcam, Video, Text (Stage 5b); Größe mit
+- **Fenster- und Spiel-Aufnahme (Stage 5b):** über Windows Graphics Capture
+  (offizielle API, keine Code-Injection → kein Anti-Cheat-Problem). Fenster
+  aus einer Liste wählen; Crest merkt sich Programm, Fensterklasse und Titel
+  und findet das Fenster nach einem Neustart des Programms wieder (alle 3 s
+  neuer Versuch, solange es nicht läuft). Fenstergröße darf sich ändern.
+  Spiele am besten im Modus „Randloses Fenster“. Unter Windows 10 zeichnet
+  das System einen gelben Rahmen um das aufgenommene Fenster, unter
+  Windows 11 schaltet Crest ihn ab.
+- **Noch nicht:** Webcam, Video, Text (Stage 5c); Größe mit
   Anfassern in der Vorschau ändern; mehrere Quellen gleichzeitig auswählen
   und per Maus gruppieren.
 

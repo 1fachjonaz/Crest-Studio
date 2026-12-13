@@ -112,7 +112,7 @@ bei Bedarf dupliziert oder verworfen, nie das Audio gedehnt.
 | `crest-audio` | Gain, Pegelmesser, Noise Gate, Kompressor | alle | **umgesetzt + getestet** |
 | `crest-platform` | Credential Manager, GPU-/Monitor-Erkennung über DXGI, Prozess-RAM | Windows | **umgesetzt**, Laufzeittest in CI |
 | `crest-render` | D3D11-Compositor, Vorschau-Swapchain, Bildschirmaufnahme, Bild-Loader, Render-Thread | Windows | **Stage 4 umgesetzt**, Pixel-Tests auf Windows-CI |
-| `crest-capture` | Fenster/Spiel (WGC), Webcam (Media Foundation) | Windows | Stage 5 (DXGI-Bildschirmaufnahme liegt bereits in `crest-render`) |
+| `crest-capture` | Webcam (Media Foundation), Video | Windows | Stage 5c (Bildschirm- und Fensteraufnahme liegen in `crest-render`) |
 | `crest-encode` | FFmpeg-Anbindung, Encoder-Erkennung | Windows | Stage 7 |
 | `crest-output` | Aufnahme-Muxer, RTMP/SRT, Reconnect | Windows | Stage 7/8 |
 | `crest-app` | Slint-Oberfläche, Verdrahtung, Speicherort | Windows (läuft zum Testen auch unter Linux) | **Stage 3 umgesetzt** |
