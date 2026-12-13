@@ -1,55 +1,62 @@
 # Crest Studios
 
-Streaming- und Aufnahme-App für Windows – leicht, schnell, mit eigener
-Anime-Designsprache. Ein Projekt der **Mooncrest Group**.
+A streaming and recording app for Windows: lightweight, fast, and built with
+its own anime-inspired design language. A **Mooncrest Group** project.
 
-> **Status: frühe Entwicklung.** Die App startet und verwaltet Szenen und
-> Quellen; Bild, Aufnahme und Streaming folgen. Stand: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> **Status: early development.** The app starts, manages scenes and sources,
+> and shows a live GPU-rendered preview (display capture and images).
+> Recording and streaming are next. Progress: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-## Ausprobieren
+## Try it
 
-Jeder Push baut automatisch eine Windows-Version: Auf GitHub unter
-**Actions → neuester „CI“-Lauf → Artifacts → `crest-studios-windows-x64`**
-herunterladen, entpacken, `crest-studios.exe` starten.
+Every push automatically builds a Windows version. On GitHub, go to
+**Actions → latest "CI" run → Artifacts → `crest-studios-windows-x64`**,
+download it, unzip it and run `crest-studios.exe`.
 
-## Ziele
+Windows may show "Windows protected your PC" because the build is not signed
+yet. Click "More info" → "Run anyway".
 
-- Wenig RAM und CPU, Bild bleibt von der Aufnahme bis zum Encoder auf der GPU
-- Hardware-Encoding: NVIDIA NVENC, AMD AMF, Intel Quick Sync, dazu x264
-- Absturzsichere Aufnahmen (MKV / fragmentiertes MP4)
-- Streaming über RTMP, RTMPS und SRT mit automatischem Reconnect
-- Eigenes Design statt OBS-Kopie – siehe [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md)
+## Goals
 
-Leistungsaussagen gibt es erst, wenn sie gemessen sind.
+- Low RAM and CPU use; the image stays on the GPU from capture to encoder
+- Hardware encoding: NVIDIA NVENC, AMD AMF, Intel Quick Sync, plus x264
+- Crash-safe recordings (MKV / fragmented MP4)
+- Streaming over RTMP, RTMPS and SRT with automatic reconnect
+- An original design instead of an OBS copy (see [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md))
 
-## Aufbau
+Performance claims are only made once they have been measured.
+
+## Project layout
 
 ```
 crates/
-  crest-core      Szenen, Quellen, Profile, absturzsicheres Speichern
-  crest-audio     Audio-Filter (Gain, Pegel, Noise Gate, Kompressor)
-  crest-platform  Windows: Credential Manager, GPU-/Monitor-Erkennung, RAM
-  crest-app       Die Desktop-App (Slint-Oberfläche)
+  crest-core      Scenes, sources, profiles, layout math, crash-safe saving
+  crest-audio     Audio filters (gain, meter, noise gate, compressor)
+  crest-render    Direct3D 11 compositor, live preview, display capture, images
+  crest-platform  Windows: Credential Manager, GPU/monitor detection, RAM usage
+  crest-app       The desktop app (Slint UI)
 docs/
-  ARCHITECTURE.md Technik-Entscheidungen und Begründungen
-  DESIGN-SYSTEM.md Farben, Schrift, Abstände, Komponenten
-  ROADMAP.md      Stand der Entwicklung
+  ARCHITECTURE.md  Technical decisions and the reasons behind them
+  DESIGN-SYSTEM.md Colours, typography, spacing, components
+  ROADMAP.md       Development progress
 ```
 
-## Bauen
+The documents in `docs/` are currently written in German.
 
-Voraussetzungen: Windows 10/11, [Rust](https://rustup.rs) (stable).
+## Building
+
+Requirements: Windows 10/11 and [Rust](https://rustup.rs) (stable).
 
 ```powershell
-cargo run --release -p crest-app                           # App starten
-cargo test --workspace                                     # alle Tests
-cargo run -p crest-platform --example sysinfo              # zeigt GPU + Monitore
-cargo run --release -p crest-audio --example dsp_bench     # misst Audio-CPU-Last
+cargo run --release -p crest-app                           # start the app
+cargo test --workspace                                     # run all tests
+cargo run -p crest-platform --example sysinfo              # list GPUs and monitors
+cargo run --release -p crest-audio --example dsp_bench     # measure audio CPU load
 ```
 
-Die plattformunabhängigen Teile (`crest-core`, `crest-audio`) bauen und testen
-auch unter Linux und macOS.
+The platform-independent parts (`crest-core`, `crest-audio`) also build and
+test on Linux and macOS.
 
-## Lizenz
+## License
 
-Noch nicht festgelegt.
+Not decided yet.
