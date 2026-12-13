@@ -139,6 +139,7 @@ impl Drop for Engine {
 enum State {
     Image(Texture),
     Display(DisplayCapture),
+    Window(crate::window_capture::WindowCapture),
     /// Kind not rendered yet (window/game/webcam/video/text — later stages)
     /// or has no picture (audio).
     NoVideo,
@@ -161,6 +162,7 @@ impl Instance {
         match &self.state {
             State::Image(t) => Some((t, false)),
             State::Display(d) => d.texture().map(|t| (t, true)),
+            State::Window(w) => w.texture().map(|t| (t, true)),
             _ => None,
         }
     }
@@ -234,6 +236,32 @@ fn cursor_matrix(
     }))
 }
 
+/// Finds the saved window among the running ones and starts capturing it.
+fn open_window(
+    gpu: &Gpu,
+    target: &crest_core::source::WindowMatch,
+    with_cursor: bool,
+) -> Result<crate::window_capture::WindowCapture> {
+    if target.executable.is_empty() && target.title.is_none() {
+        return Err(RenderError::Source("kein Fenster ausgewählt".into()));
+    }
+    let found = crest_platform::window_list::find(
+        &target.executable,
+        target.class.as_deref(),
+        target.title.as_deref(),
+    )
+    .ok_or_else(|| {
+        let what = target
+            .title
+            .clone()
+            .unwrap_or_else(|| target.executable.clone());
+        RenderError::Source(format!(
+            "„{what}“ ist nicht geöffnet – Crest verbindet sich, sobald es läuft"
+        ))
+    })?;
+    crate::window_capture::WindowCapture::new(gpu, found.hwnd, with_cursor)
+}
+
 struct Worker {
     gpu: Gpu,
     pipeline: Pipeline,
@@ -295,6 +323,12 @@ impl Worker {
                 monitor.as_deref(),
                 *capture_cursor,
             )?),
+            SourceKind::Window {
+                target,
+                capture_cursor,
+            } => State::Window(open_window(&self.gpu, target, *capture_cursor)?),
+            // Game capture starts as capture of the game's window.
+            SourceKind::Game { target } => State::Window(open_window(&self.gpu, target, false)?),
             _ => State::NoVideo,
         })
     }
@@ -346,11 +380,14 @@ impl Worker {
             }
             let inst = self.sources.get_mut(&id).unwrap();
             inst.last_used = now;
-            if let State::Display(d) = &mut inst.state {
-                if let Err(e) = d.update(&self.gpu) {
-                    inst.state = State::Failed { since: now };
-                    self.report(id, &src.name, &e);
-                }
+            let updated = match &mut inst.state {
+                State::Display(d) => d.update(&self.gpu),
+                State::Window(w) => w.update(&self.gpu),
+                _ => Ok(()),
+            };
+            if let Err(e) = updated {
+                inst.state = State::Failed { since: now };
+                self.report(id, &src.name, &e);
             }
         }
         // Free GPU memory and stop captures nothing shows anymore.

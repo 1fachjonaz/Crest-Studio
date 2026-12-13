@@ -883,6 +883,7 @@ name = "crest-render"
 version = "0.1.0"
 dependencies = [
  "crest-core",
+ "crest-platform",
  "thiserror 2.0.21",
  "windows 0.58.0",
 ]

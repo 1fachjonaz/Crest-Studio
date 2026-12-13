@@ -237,3 +237,85 @@ fn engine_renders_an_image_scene() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("Fehlt:"));
 }
+
+/// Opens a real red window and captures it with Windows Graphics Capture.
+#[test]
+fn window_capture_of_a_real_window() {
+    use crest_render::window_capture::WindowCapture;
+    use windows::core::w;
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Graphics::Gdi::CreateSolidBrush;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    if !WindowCapture::is_supported() {
+        println!("Windows Graphics Capture not supported here");
+        return;
+    }
+    extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+    fn pump() {
+        unsafe {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+    unsafe {
+        let inst = GetModuleHandleW(None).unwrap();
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(proc),
+            hInstance: inst.into(),
+            lpszClassName: w!("CrestWgcTest"),
+            hbrBackground: CreateSolidBrush(COLORREF(0x0000_00FF)), // red (0x00BBGGRR)
+            ..Default::default()
+        };
+        RegisterClassW(&wc);
+        let hwnd = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("CrestWgcTest"),
+            w!("Crest WGC Test"),
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+            60,
+            60,
+            320,
+            240,
+            None,
+            None,
+            inst,
+            None,
+        )
+        .unwrap();
+        for _ in 0..10 {
+            pump();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let gpu = Gpu::new(false).unwrap();
+        let mut cap = WindowCapture::new(&gpu, hwnd.0 as isize, false).expect("capture starts");
+        for _ in 0..90 {
+            pump();
+            cap.update(&gpu).unwrap();
+            if cap.texture().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(33));
+        }
+        let tex = cap.texture().expect("a frame arrived within 3 s");
+        let img = gpu.read_back(&tex.tex).unwrap();
+        let centre = pixel(&img, img.0 / 2, img.1 / 2);
+        println!(
+            "captured window {}×{}, centre pixel {centre:?}",
+            img.0, img.1
+        );
+        assert!(img.0 >= 200 && img.1 >= 150);
+        assert_eq!(centre, RED, "client area should be red");
+
+        drop(cap);
+        let _ = DestroyWindow(hwnd);
+        pump();
+    }
+}

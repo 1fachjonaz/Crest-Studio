@@ -44,3 +44,5 @@ pub mod gpu;
 pub mod image;
 #[cfg(windows)]
 pub mod preview;
+#[cfg(windows)]
+pub mod window_capture;

@@ -12,6 +12,7 @@ pub mod credentials;
 pub mod dialog;
 pub mod gpu;
 pub mod process;
+pub mod window_list;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformError {
