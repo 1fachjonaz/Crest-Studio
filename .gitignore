@@ -1,0 +1,7 @@
+/target
+*.tmp
+*.bak
+/dist
+.vs/
+.vscode/
+*.pdb

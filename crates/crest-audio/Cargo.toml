@@ -1,0 +1,8 @@
+[package]
+name = "crest-audio"
+description = "Allocation-free audio DSP for Crest Studios"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]

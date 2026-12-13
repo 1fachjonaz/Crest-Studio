@@ -1,0 +1,11 @@
+[package]
+name = "crest-core"
+description = "Scene model, profiles and crash-safe persistence for Crest Studios"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
