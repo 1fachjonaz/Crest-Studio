@@ -61,7 +61,7 @@ jobs:
           $cx = [int](($r[0] + $r[2]) / 2); $cy = [int](($r[1] + $r[3]) / 2)
           $under = [W.U]::WindowFromPoint((New-Object System.Drawing.Point $cx, $cy))
           $owner = 0; [W.U]::GetWindowThreadProcessId($under, [ref]$owner) | Out-Null
-          Write-Host "preview on screen: $r, pressing at $cx,$cy; window there belongs to pid $owner (crest = $($p.Id))""
+          Write-Host "preview on screen: $r, pressing at $cx,$cy; window there belongs to pid $owner (crest = $($p.Id))"
           [W.U]::SetCursorPos($cx, $cy); Start-Sleep -Milliseconds 300
           [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
           for ($i = 1; $i -le 20; $i++) { [W.U]::SetCursorPos($cx + $i * 5, $cy); Start-Sleep -Milliseconds 30 }
