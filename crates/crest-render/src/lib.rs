@@ -33,6 +33,7 @@ impl From<windows::core::Error> for RenderError {
 
 #[cfg(windows)]
 pub mod compositor;
+pub mod cursor;
 #[cfg(windows)]
 pub mod display;
 #[cfg(windows)]

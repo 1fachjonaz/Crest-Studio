@@ -4,7 +4,7 @@
 //!
 //! Pure math, no GPU — so it is tested on every platform.
 
-use crate::scene::{Item, SceneCollection, SceneId};
+use crate::scene::{Item, ItemId, SceneCollection, SceneId};
 use crate::source::SourceId;
 use crate::transform::Transform;
 
@@ -132,10 +132,68 @@ pub fn crop_uv(t: &Transform, w: u32, h: u32) -> [f32; 4] {
 /// One quad for the compositor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Draw {
+    pub item: ItemId,
     pub source: SourceId,
+    /// Combined matrix of the enclosing groups (identity at top level):
+    /// maps the item's parent space to canvas pixels. Used to turn mouse
+    /// movement into a change of the item's own `x`/`y`.
+    pub parent: Affine,
     /// Maps the unit square onto canvas pixels.
     pub matrix: Affine,
     pub uv: [f32; 4],
+}
+
+/// Index of the top-most draw whose quad contains canvas point `(x, y)`.
+pub fn hit_test(draws: &[Draw], x: f32, y: f32) -> Option<usize> {
+    draws.iter().enumerate().rev().find_map(|(i, d)| {
+        let (u, v) = d.matrix.inverse()?.apply(x, y);
+        ((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)).then_some(i)
+    })
+}
+
+/// Axis-aligned bounds `(min_x, min_y, max_x, max_y)` of a draw on the canvas.
+pub fn draw_bounds(d: &Draw) -> (f32, f32, f32, f32) {
+    let pts = [
+        d.matrix.apply(0.0, 0.0),
+        d.matrix.apply(1.0, 0.0),
+        d.matrix.apply(0.0, 1.0),
+        d.matrix.apply(1.0, 1.0),
+    ];
+    pts.iter().fold(
+        (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
+        |(a, b, c, e), p| (a.min(p.0), b.min(p.1), c.max(p.0), e.max(p.1)),
+    )
+}
+
+/// How far to shift bounds `(x0, y0, x1, y1)` so an edge or the centre
+/// lands on a canvas edge or the canvas centre, if one is within `range`.
+pub fn snap_offset(
+    bounds: (f32, f32, f32, f32),
+    canvas_w: f32,
+    canvas_h: f32,
+    range: f32,
+) -> (f32, f32) {
+    fn axis(lo: f32, hi: f32, size: f32, range: f32) -> f32 {
+        let mid = (lo + hi) / 2.0;
+        let mut best: Option<f32> = None;
+        for (edge, target) in [
+            (lo, 0.0),
+            (hi, size),
+            (mid, size / 2.0),
+            (lo, size / 2.0),
+            (hi, size / 2.0),
+        ] {
+            let d = target - edge;
+            if d.abs() <= range && best.map_or(true, |b| d.abs() < b.abs()) {
+                best = Some(d);
+            }
+        }
+        best.unwrap_or(0.0)
+    }
+    (
+        axis(bounds.0, bounds.2, canvas_w, range),
+        axis(bounds.1, bounds.3, canvas_h, range),
+    )
 }
 
 /// Full matrix for an item inside its groups (`ancestors` outermost first),
@@ -168,7 +226,12 @@ pub fn render_list(
             return;
         }
         let anc: Vec<&Transform> = ancestors.iter().map(|a| &a.transform).collect();
+        let parent = anc
+            .iter()
+            .fold(Affine::IDENTITY, |m, g| m.then_after(&group_matrix(g)));
         out.push(Draw {
+            item: item.id,
+            parent,
             source,
             matrix: draw_for(&item.transform, &anc, w, h),
             uv: crop_uv(&item.transform, w, h),
@@ -282,6 +345,74 @@ mod tests {
         let m = draw_for(&t, &[&g], 10, 10);
         assert!(close(m.apply(0.0, 0.0), (520.0, 20.0)));
         assert!(close(m.apply(1.0, 1.0), (540.0, 40.0)));
+    }
+
+    #[test]
+    fn hit_test_finds_topmost_and_respects_rotation() {
+        let mk = |id: u64, t: Transform| Draw {
+            item: ItemId(id),
+            source: SourceId(id),
+            parent: Affine::IDENTITY,
+            matrix: draw_for(&t, &[], 100, 100),
+            uv: [0.0, 0.0, 1.0, 1.0],
+        };
+        let mut rot = Transform {
+            x: 300.0,
+            ..Default::default()
+        };
+        rot.set_rotation(45.0);
+        let draws = [
+            mk(1, Transform::default()),
+            mk(
+                2,
+                Transform {
+                    x: 50.0,
+                    ..Default::default()
+                },
+            ),
+            mk(3, rot),
+        ];
+        assert_eq!(hit_test(&draws, 75.0, 50.0), Some(1)); // overlap → top-most
+        assert_eq!(hit_test(&draws, 10.0, 10.0), Some(0));
+        assert_eq!(hit_test(&draws, 350.0, 50.0), Some(2)); // centre of the turned square
+        assert_eq!(hit_test(&draws, 302.0, 2.0), None); // corner area cut away by the turn
+        assert_eq!(hit_test(&draws, 500.0, 500.0), None);
+    }
+
+    #[test]
+    fn snapping() {
+        // Left edge 5 px from the canvas edge → pulled to 0.
+        assert_eq!(
+            snap_offset((5.0, 100.0, 105.0, 200.0), 1920.0, 1080.0, 8.0),
+            (-5.0, 0.0)
+        );
+        // Centre 3 px off the canvas centre → centred.
+        let b = (910.0 + 3.0, 0.0, 1010.0 + 3.0, 50.0);
+        assert_eq!(snap_offset(b, 1920.0, 1080.0, 8.0).0, -3.0);
+        // Nothing near → no change.
+        assert_eq!(
+            snap_offset((300.0, 300.0, 400.0, 400.0), 1920.0, 1080.0, 8.0),
+            (0.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn render_list_reports_group_parent() {
+        let mut c = SceneCollection::new("C", "S").unwrap();
+        let s = c.active_scene();
+        let text = SourceKind::Text {
+            text: "t".into(),
+            font: "f".into(),
+            size_px: 10,
+            color: Rgba(0, 0, 0, 0),
+        };
+        let a = c.add_source("A", text).unwrap();
+        let i = c.add_item(s, a).unwrap();
+        let g = c.group_items(s, &[i], "G").unwrap();
+        c.item_mut(s, g).unwrap().transform.x = 100.0;
+        let list = render_list(&c, s, |_| Some((10, 10))).unwrap();
+        assert_eq!(list[0].item, i);
+        assert_eq!(list[0].parent.apply(0.0, 0.0), (100.0, 0.0));
     }
 
     #[test]

@@ -23,6 +23,43 @@ fn no_window() -> WindowMatch {
     }
 }
 
+/// German name of a source type (`SourceKind::type_name()`, or "group").
+pub fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "display" => "Bildschirm",
+        "window" => "Fenster",
+        "game" => "Spiel",
+        "webcam" => "Webcam",
+        "image" => "Bild",
+        "video" => "Video",
+        "text" => "Text",
+        "audio_input" => "Mikrofon",
+        "audio_output" => "Desktop-Audio",
+        "group" => "Gruppe",
+        _ => "Quelle",
+    }
+}
+
+/// Number for a text field: at most one decimal, German comma, no ",0".
+pub fn num(v: f32) -> String {
+    let r = (v * 10.0).round() / 10.0;
+    let s = if r.fract() == 0.0 {
+        format!("{}", r as i64)
+    } else {
+        format!("{r:.1}")
+    };
+    s.replace('.', ",")
+}
+
+/// Parses what the user typed: comma or dot, optional unit, spaces.
+pub fn parse_num(s: &str) -> Option<f32> {
+    let t: String = s
+        .trim()
+        .trim_end_matches(|c: char| c == '%' || c == '°' || c.is_alphabetic() || c.is_whitespace())
+        .replace(',', ".");
+    t.parse::<f32>().ok().filter(|v| v.is_finite())
+}
+
 /// German display name and initial configuration for a source type, as
 /// offered in the "add source" menu. The detailed setup (which window,
 /// which webcam, …) comes with the properties dialog in Stage 5.
@@ -88,6 +125,18 @@ pub fn default_source(kind: &str) -> (&'static str, SourceKind) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_round_trip_in_german() {
+        assert_eq!(num(240.0), "240");
+        assert_eq!(num(140.625), "140,6");
+        assert_eq!(num(-0.04), "0");
+        assert_eq!(parse_num(" 140,6 % "), Some(140.6));
+        assert_eq!(parse_num("12.5px"), Some(12.5));
+        assert_eq!(parse_num("-90°"), Some(-90.0));
+        assert_eq!(parse_num("abc"), None);
+        assert_eq!(parse_num(""), None);
+    }
 
     #[test]
     fn unique_names() {

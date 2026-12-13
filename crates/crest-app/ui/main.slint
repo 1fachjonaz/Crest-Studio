@@ -5,7 +5,7 @@ import "fonts/JetBrainsMono-Medium.ttf";
 
 import { Theme } from "theme.slint";
 import { Icon, Icons } from "icons.slint";
-import { CrestCut, PanelHeader, IconButton, Button, ListRow, Toast } from "components.slint";
+import { CrestCut, PanelHeader, IconButton, Button, ListRow, Toast, SectionLabel, Field, Dropdown, Toggle } from "components.slint";
 
 export { Theme }
 
@@ -21,6 +21,30 @@ export struct ItemRow {
     visible: bool,
     locked: bool,
     depth: int,
+}
+
+// Everything the properties panel shows for the selected item. Numbers come
+// pre-formatted from Rust (German decimal comma).
+export struct Props {
+    has-item: bool,
+    is-group: bool,
+    name: string,
+    kind: string,
+    kind-label: string,
+    locked: bool,
+    size-text: string,
+    x: string,
+    y: string,
+    sw: string,
+    sh: string,
+    rot: string,
+    cl: string,
+    ct: string,
+    cr: string,
+    cb: string,
+    monitor-index: int,
+    cursor: bool,
+    path: string,
 }
 
 struct KindEntry {
@@ -103,6 +127,8 @@ export component MainWindow inherits Window {
     in property <string> toast-text;
     in property <bool> toast-warning;
     in property <string> render-text;
+    in property <Props> props;
+    in property <[string]> monitors;
     in property <string> preview-message: "Vorschau startet …";
 
     // Canvas rectangle in window coordinates (logical px) — the native
@@ -130,6 +156,16 @@ export component MainWindow inherits Window {
     callback toggle-visible(int);
     callback toggle-locked(int);
     callback dismiss-toast();
+    callback set-field(string, string);
+    callback fit-item();
+    callback reset-item();
+    callback pick-image();
+    callback set-monitor(int);
+    callback set-cursor(bool);
+    // Canvas pixel coordinates.
+    callback preview-press(float, float);
+    callback preview-drag(float, float);
+    callback preview-release();
 
     property <int> renaming-scene: -1;
     property <int> renaming-item: -1;
@@ -409,6 +445,26 @@ export component MainWindow inherits Window {
                             wrap: word-wrap;
                         }
                     }
+
+                    // Clicks pass through the native preview window to here:
+                    // select with a click, move with a drag.
+                    TouchArea {
+                        property <float> px: self.mouse-x / self.width * root.canvas-width;
+                        property <float> py: self.mouse-y / self.height * root.canvas-height;
+                        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                root.preview-press(self.px, self.py);
+                            } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                                root.preview-release();
+                            }
+                        }
+                        moved => {
+                            if self.pressed {
+                                root.preview-drag(self.px, self.py);
+                            }
+                        }
+                    }
                 }
 
                 Text {
@@ -419,6 +475,133 @@ export component MainWindow inherits Window {
                     font-size: Theme.size-mono;
                     color: Theme.text-low;
                 }
+            }
+
+            // ---------------- properties ----------------
+            Rectangle {
+                width: 288px;
+                background: Theme.ink-900;
+                border-width: 1px;
+                border-color: Theme.line;
+                VerticalLayout {
+                    PanelHeader { title: "EIGENSCHAFTEN"; }
+                    // Stretches, so the panel never limits the window height.
+                    if !root.props.has-item: Rectangle {
+                        vertical-stretch: 1;
+                        min-height: 64px;
+                        Text {
+                            y: 0;
+                            height: 64px;
+                            text: "Wähle eine Quelle aus –\nin der Liste oder in der Vorschau.";
+                            font-size: Theme.size-body;
+                            color: Theme.text-low;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.props.has-item: Flickable {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: start;
+                            padding: Theme.s3;
+                            spacing: Theme.s3;
+
+                            VerticalLayout {
+                                spacing: 2px;
+                                Text {
+                                    text: root.props.name;
+                                    font-size: Theme.size-body;
+                                    font-weight: 700;
+                                    color: Theme.text-hi;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.props.kind-label + (root.props.size-text != "" ? " · " + root.props.size-text : "") + (root.props.locked ? " · gesperrt" : "");
+                                    font-size: Theme.size-label;
+                                    color: Theme.text-mid;
+                                    overflow: elide;
+                                }
+                            }
+
+                            SectionLabel { text: "POSITION UND GRÖSSE"; }
+                            HorizontalLayout {
+                                spacing: Theme.s2;
+                                Field { label: "X"; unit: "px"; value: root.props.x; commit(v) => { root.set-field("x", v); } }
+                                Field { label: "Y"; unit: "px"; value: root.props.y; commit(v) => { root.set-field("y", v); } }
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.s2;
+                                Field { label: "Breite"; unit: "%"; value: root.props.sw; commit(v) => { root.set-field("sw", v); } }
+                                Field { label: "Höhe"; unit: "%"; value: root.props.sh; commit(v) => { root.set-field("sh", v); } }
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.s2;
+                                Field { horizontal-stretch: 1; label: "Drehung"; unit: "°"; value: root.props.rot; commit(v) => { root.set-field("rot", v); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.s2;
+                                if !root.props.is-group: Button {
+                                    text: "Einpassen";
+                                    clicked => { root.fit-item(); }
+                                }
+                                Button {
+                                    text: "Zurücksetzen";
+                                    clicked => { root.reset-item(); }
+                                }
+                            }
+
+                            if !root.props.is-group: SectionLabel { text: "ZUSCHNITT"; }
+                            if !root.props.is-group: HorizontalLayout {
+                                spacing: Theme.s2;
+                                Field { label: "Links"; unit: "px"; value: root.props.cl; commit(v) => { root.set-field("cl", v); } }
+                                Field { label: "Rechts"; unit: "px"; value: root.props.cr; commit(v) => { root.set-field("cr", v); } }
+                            }
+                            if !root.props.is-group: HorizontalLayout {
+                                spacing: Theme.s2;
+                                Field { label: "Oben"; unit: "px"; value: root.props.ct; commit(v) => { root.set-field("ct", v); } }
+                                Field { label: "Unten"; unit: "px"; value: root.props.cb; commit(v) => { root.set-field("cb", v); } }
+                            }
+
+                            if root.props.kind == "display": SectionLabel { text: "BILDSCHIRM"; }
+                            if root.props.kind == "display": Dropdown {
+                                options: root.monitors;
+                                current: root.props.monitor-index;
+                                selected(i) => { root.set-monitor(i); }
+                            }
+                            if root.props.kind == "display": Toggle {
+                                text: "Mauszeiger aufnehmen";
+                                checked: root.props.cursor;
+                                toggled(on) => { root.set-cursor(on); }
+                            }
+
+                            if root.props.kind == "image": SectionLabel { text: "BILD"; }
+                            if root.props.kind == "image": Text {
+                                text: root.props.path != "" ? root.props.path : "Noch keine Datei gewählt.";
+                                font-size: Theme.size-label;
+                                color: root.props.path != "" ? Theme.text-mid : Theme.text-low;
+                                wrap: word-wrap;
+                            }
+                            if root.props.kind == "image": HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: "Datei wählen …";
+                                    clicked => { root.pick-image(); }
+                                }
+                            }
+
+                            if !root.props.is-group && root.props.kind != "display" && root.props.kind != "image": Text {
+                                text: root.props.kind == "audio_input" || root.props.kind == "audio_output"
+                                    ? "Audio-Quellen bekommen ihre Einstellungen mit dem Audio-Mixer (Stage 6)."
+                                    : "Diese Quellenart zeigt noch kein Bild. Sie kommt in Stage 5b.";
+                                font-size: Theme.size-label;
+                                color: Theme.text-low;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+                CrestCut { x: parent.width - self.width; y: 0; }
             }
         }
 

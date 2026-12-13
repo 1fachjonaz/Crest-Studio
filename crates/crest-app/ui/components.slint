@@ -254,3 +254,161 @@ export component Toast inherits Rectangle {
         }
     }
 }
+
+// Small upper-case section label inside a panel.
+export component SectionLabel inherits Text {
+    font-size: Theme.size-label;
+    font-weight: 700;
+    letter-spacing: 0.66px;
+    color: Theme.text-low;
+}
+
+// Number/text field. Shows `value`; edits are handed to `commit` on Enter
+// or when the field loses focus, only if something changed. Rust decides
+// whether the input is valid and sends back the real value.
+export component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> unit;
+    callback commit(string);
+    spacing: 2px;
+
+    changed value => { input.text = root.value; }
+
+    Text {
+        text: root.label;
+        font-size: Theme.size-label;
+        color: Theme.text-low;
+    }
+    Rectangle {
+        height: 26px;
+        background: Theme.ink-950;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.moon : Theme.line-strong;
+        border-radius: Theme.radius;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: Theme.s1;
+            input := TextInput {
+                text: root.value;
+                single-line: true;
+                font-family: Theme.font-mono;
+                font-size: Theme.size-mono;
+                color: Theme.text-hi;
+                selection-background-color: Theme.moon-dim;
+                selection-foreground-color: Theme.text-hi;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                accepted => {
+                    if self.text != root.value { root.commit(self.text); }
+                    self.text = root.value;
+                }
+                changed has-focus => {
+                    if !self.has-focus && self.text != root.value {
+                        root.commit(self.text);
+                        self.text = root.value;
+                    }
+                }
+            }
+            Text {
+                text: root.unit;
+                font-size: Theme.size-label;
+                color: Theme.text-low;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component Dropdown inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback selected(int);
+    height: 28px;
+    background: ta.has-hover ? Theme.ink-800 : Theme.ink-950;
+    border-width: 1px;
+    border-color: Theme.line-strong;
+    border-radius: Theme.radius;
+    accessible-role: combobox;
+    accessible-value: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : "";
+    HorizontalLayout {
+        padding-left: Theme.s2;
+        padding-right: Theme.s1;
+        spacing: Theme.s1;
+        Text {
+            text: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : "—";
+            font-size: Theme.size-body;
+            color: Theme.text-hi;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon { d: Icons.chevron; color: Theme.text-mid; }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        y: root.height + 2px;
+        width: root.width;
+        Rectangle {
+            background: Theme.ink-800;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: Theme.shadow;
+            VerticalLayout {
+                padding-top: Theme.s1;
+                padding-bottom: Theme.s1;
+                for option[i] in root.options: ListRow {
+                    label: option;
+                    selected: i == root.current;
+                    clicked => {
+                        root.selected(i);
+                        popup.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <string> text;
+    callback toggled(bool);
+    height: 24px;
+    accessible-role: checkbox;
+    accessible-checked: root.checked;
+    accessible-label: root.text;
+    HorizontalLayout {
+        spacing: Theme.s2;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: Theme.radius;
+                background: root.checked ? Theme.moon : Theme.ink-950;
+                border-width: root.checked ? 0 : 1px;
+                border-color: ta.has-hover ? Theme.text-mid : Theme.line-strong;
+                if root.checked: Icon { d: Icons.check; color: Theme.ink-950; }
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: Theme.size-body;
+            color: Theme.text-hi;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}

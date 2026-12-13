@@ -12,7 +12,9 @@ use crest_core::layout::Affine;
 use std::sync::Once;
 use windows::core::{w, Interface};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Direct3D11::{ID3D11RenderTargetView, ID3D11Texture2D};
+use windows::Win32::Graphics::Direct3D11::{
+    ID3D11RenderTargetView, ID3D11ShaderResourceView, ID3D11Texture2D,
+};
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
 };
@@ -72,6 +74,13 @@ impl PreviewWindow {
 
     pub fn raw(&self) -> isize {
         self.hwnd.0 as isize
+    }
+
+    /// Window rectangle in screen pixels `(left, top, right, bottom)`.
+    pub fn screen_rect(&self) -> Option<(i32, i32, i32, i32)> {
+        let mut r = windows::Win32::Foundation::RECT::default();
+        unsafe { GetWindowRect(self.hwnd, &mut r).ok()? };
+        Some((r.left, r.top, r.right, r.bottom))
     }
 
     /// Places the window in parent-client pixels, or hides it (`None`).
@@ -181,8 +190,16 @@ impl Presenter {
         self.make_rtv(gpu)
     }
 
-    /// Draws the canvas scaled to the window and shows it.
-    pub fn present(&mut self, gpu: &Gpu, pipeline: &Pipeline, canvas: &Texture) -> Result<()> {
+    /// Draws the canvas scaled to the window, then `overlay` quads (window
+    /// pixels, e.g. the selection outline) in `overlay_color`, and shows it.
+    pub fn present(
+        &mut self,
+        gpu: &Gpu,
+        pipeline: &Pipeline,
+        canvas: &Texture,
+        overlay: &[Affine],
+        overlay_color: &ID3D11ShaderResourceView,
+    ) -> Result<()> {
         let Some(rtv) = self.rtv.clone() else {
             return Ok(());
         };
@@ -199,6 +216,20 @@ impl Presenter {
                 opaque: true,
             },
         )?;
+        for m in overlay {
+            pipeline.draw(
+                gpu,
+                self.width,
+                self.height,
+                &Quad {
+                    srv: overlay_color,
+                    matrix: *m,
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    opacity: 1.0,
+                    opaque: false,
+                },
+            )?;
+        }
         unsafe { self.swap.Present(0, DXGI_PRESENT(0)).ok()? };
         Ok(())
     }

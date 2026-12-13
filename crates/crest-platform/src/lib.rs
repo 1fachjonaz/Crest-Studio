@@ -9,6 +9,7 @@
 //! the rest of the workspace still builds and tests there.
 
 pub mod credentials;
+pub mod dialog;
 pub mod gpu;
 pub mod process;
 

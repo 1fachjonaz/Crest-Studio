@@ -7,12 +7,12 @@ use crate::display::DisplayCapture;
 use crate::gpu::{Gpu, Texture};
 use crate::preview::Presenter;
 use crate::{image, RenderError, Result};
-use crest_core::layout::render_list;
+use crest_core::layout::{render_list, Affine, Draw};
 use crest_core::profile::FrameRate;
-use crest_core::{SceneCollection, SceneId, SourceId, SourceKind};
+use crest_core::{ItemId, SceneCollection, SceneId, SourceId, SourceKind};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{channel, sync_channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -25,8 +25,9 @@ pub struct Stats {
     /// Average CPU time to build one frame (µs), over the last second.
     pub frame_us: AtomicU32,
     pub adapter: Mutex<String>,
-    pub software: std::sync::atomic::AtomicBool,
+    pub software: AtomicBool,
     errors: Mutex<Vec<String>>,
+    sizes: Mutex<HashMap<SourceId, (u32, u32)>>,
 }
 
 impl Stats {
@@ -34,12 +35,23 @@ impl Stats {
     pub fn take_errors(&self) -> Vec<String> {
         std::mem::take(&mut *self.errors.lock().unwrap())
     }
+
+    /// Pixel size of every source that currently delivers a picture — for
+    /// "fit to canvas" and for hit-testing clicks in the preview.
+    pub fn source_sizes(&self) -> HashMap<SourceId, (u32, u32)> {
+        self.sizes.lock().unwrap().clone()
+    }
+
+    fn push_error(&self, msg: String) {
+        self.errors.lock().unwrap().push(msg);
+    }
 }
 
 enum Cmd {
     Scene(Arc<SceneCollection>, SceneId),
     Canvas(u32, u32, FrameRate),
     Preview(Option<(isize, u32, u32)>),
+    Selection(Option<ItemId>),
     Stop,
 }
 
@@ -59,19 +71,19 @@ impl Engine {
         let thread = std::thread::Builder::new()
             .name("crest-render".into())
             .spawn(move || {
-                let setup = (|| -> Result<(Gpu, Pipeline, Canvas)> {
+                let setup = (|| -> Result<Worker> {
                     let gpu = Gpu::new(false)?;
                     let pipeline = Pipeline::new(&gpu)?;
                     let canvas = Canvas::new(&gpu, width, height)?;
-                    Ok((gpu, pipeline, canvas))
+                    Worker::new(gpu, pipeline, canvas, fps, st.clone())
                 })();
                 match setup {
-                    Ok((gpu, pipeline, canvas)) => {
-                        *st.adapter.lock().unwrap() = gpu.adapter_name.clone();
-                        st.software.store(gpu.software, Ordering::Relaxed);
+                    Ok(worker) => {
+                        *st.adapter.lock().unwrap() = worker.gpu.adapter_name.clone();
+                        st.software.store(worker.gpu.software, Ordering::Relaxed);
                         let _ = ready_tx.send(Ok(()));
                         image::init_com();
-                        Worker::new(gpu, pipeline, canvas, fps, st).run(rx);
+                        worker.run(rx);
                     }
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
@@ -106,6 +118,11 @@ impl Engine {
     pub fn set_preview(&self, target: Option<(isize, u32, u32)>) {
         let _ = self.tx.send(Cmd::Preview(target));
     }
+
+    /// Item to outline in the preview (never drawn into the output).
+    pub fn set_selection(&self, item: Option<ItemId>) {
+        let _ = self.tx.send(Cmd::Selection(item));
+    }
 }
 
 impl Drop for Engine {
@@ -138,11 +155,7 @@ struct Instance {
 
 impl Instance {
     fn size(&self) -> Option<(u32, u32)> {
-        match &self.state {
-            State::Image(t) => Some((t.width, t.height)),
-            State::Display(d) => d.texture().map(|t| (t.width, t.height)),
-            _ => None,
-        }
+        self.texture().map(|(t, _)| (t.width, t.height))
     }
     fn texture(&self) -> Option<(&Texture, bool)> {
         match &self.state {
@@ -151,10 +164,75 @@ impl Instance {
             _ => None,
         }
     }
+    fn cursor(&self) -> Option<crate::display::CursorView<'_>> {
+        match &self.state {
+            State::Display(d) => d.cursor(),
+            _ => None,
+        }
+    }
 }
 
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 const KEEP_UNUSED: Duration = Duration::from_secs(5);
+
+/// Selection outline: four thin quads along the item's edges, in preview
+/// window pixels (`sx`, `sy` = window size / canvas size).
+fn outline(d: &Draw, sx: f32, sy: f32, thickness: f32) -> [Affine; 4] {
+    let p = |u: f32, v: f32| {
+        let (x, y) = d.matrix.apply(u, v);
+        (x * sx, y * sy)
+    };
+    let c = [p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0), p(0.0, 1.0)];
+    let edge = |a: (f32, f32), b: (f32, f32)| {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+        let (nx, ny) = (-dy / len * thickness, dx / len * thickness);
+        Affine {
+            a: dx,
+            b: dy,
+            c: nx,
+            d: ny,
+            tx: a.0 - nx / 2.0,
+            ty: a.1 - ny / 2.0,
+        }
+    };
+    [
+        edge(c[0], c[1]),
+        edge(c[1], c[2]),
+        edge(c[2], c[3]),
+        edge(c[3], c[0]),
+    ]
+}
+
+/// Quad for the mouse cursor of a display capture, inside the item's quad.
+/// `None` if the cursor lies outside the (cropped) picture.
+fn cursor_matrix(
+    d: &Draw,
+    frame: (u32, u32),
+    cursor: (i32, i32),
+    cursor_size: (u32, u32),
+) -> Option<Affine> {
+    let (fw, fh) = (frame.0 as f32, frame.1 as f32);
+    let (du, dv) = (d.uv[2] - d.uv[0], d.uv[3] - d.uv[1]);
+    if du <= 0.0 || dv <= 0.0 || fw <= 0.0 || fh <= 0.0 {
+        return None;
+    }
+    let u = (cursor.0 as f32 / fw - d.uv[0]) / du;
+    let v = (cursor.1 as f32 / fh - d.uv[1]) / dv;
+    let su = cursor_size.0 as f32 / fw / du;
+    let sv = cursor_size.1 as f32 / fh / dv;
+    if u >= 1.0 || v >= 1.0 || u + su <= 0.0 || v + sv <= 0.0 {
+        return None;
+    }
+    Some(d.matrix.then_after(&Affine {
+        a: su,
+        b: 0.0,
+        c: 0.0,
+        d: sv,
+        tx: u,
+        ty: v,
+    }))
+}
 
 struct Worker {
     gpu: Gpu,
@@ -166,6 +244,10 @@ struct Worker {
     sources: HashMap<SourceId, Instance>,
     presenter: Option<(isize, Presenter)>,
     last_error: HashMap<SourceId, String>,
+    selection: Option<ItemId>,
+    draws: Vec<Draw>,
+    /// 1×1 texture in the accent colour, for the selection outline.
+    accent: Texture,
 }
 
 impl Worker {
@@ -175,8 +257,10 @@ impl Worker {
         canvas: Canvas,
         fps: FrameRate,
         stats: Arc<Stats>,
-    ) -> Self {
-        Worker {
+    ) -> Result<Self> {
+        // Theme.moon #F2C14E as BGRA.
+        let accent = gpu.texture(1, 1, false, Some(&[0x4E, 0xC1, 0xF2, 0xFF]))?;
+        Ok(Worker {
             gpu,
             pipeline,
             canvas,
@@ -186,23 +270,31 @@ impl Worker {
             sources: HashMap::new(),
             presenter: None,
             last_error: HashMap::new(),
-        }
+            selection: None,
+            draws: Vec::new(),
+            accent,
+        })
     }
 
     fn report(&mut self, id: SourceId, name: &str, err: &RenderError) {
         let msg = format!("{name}: {err}");
         if self.last_error.get(&id) != Some(&msg) {
             self.last_error.insert(id, msg.clone());
-            self.stats.errors.lock().unwrap().push(msg);
+            self.stats.push_error(msg);
         }
     }
 
     fn open(&self, kind: &SourceKind) -> Result<State> {
         Ok(match kind {
             SourceKind::Image { path } => State::Image(image::load_texture(&self.gpu, path)?),
-            SourceKind::Display { monitor, .. } => {
-                State::Display(DisplayCapture::new(&self.gpu, monitor.as_deref())?)
-            }
+            SourceKind::Display {
+                monitor,
+                capture_cursor,
+            } => State::Display(DisplayCapture::new(
+                &self.gpu,
+                monitor.as_deref(),
+                *capture_cursor,
+            )?),
             _ => State::NoVideo,
         })
     }
@@ -226,16 +318,20 @@ impl Worker {
                 .get(&id)
                 .map(|i| i.kind != src.kind)
                 .unwrap_or(true);
-            let retry = matches!(self.sources.get(&id), Some(Instance { state: State::Failed { since }, .. }) if now.duration_since(*since) > RETRY_AFTER);
+            let retry = matches!(
+                self.sources.get(&id),
+                Some(Instance { state: State::Failed { since }, .. }) if now.duration_since(*since) > RETRY_AFTER
+            );
             if stale || retry {
+                // Release the old capture before opening a new one on the same monitor.
+                self.sources.remove(&id);
                 let state = match self.open(&src.kind) {
                     Ok(s) => {
                         self.last_error.remove(&id);
                         s
                     }
                     Err(e) => {
-                        let name = src.name.clone();
-                        self.report(id, &name, &e);
+                        self.report(id, &src.name, &e);
                         State::Failed { since: now }
                     }
                 };
@@ -253,14 +349,19 @@ impl Worker {
             if let State::Display(d) = &mut inst.state {
                 if let Err(e) = d.update(&self.gpu) {
                     inst.state = State::Failed { since: now };
-                    let name = src.name.clone();
-                    self.report(id, &name, &e);
+                    self.report(id, &src.name, &e);
                 }
             }
         }
         // Free GPU memory and stop captures nothing shows anymore.
         self.sources
             .retain(|_, i| now.duration_since(i.last_used) < KEEP_UNUSED);
+        let sizes: HashMap<SourceId, (u32, u32)> = self
+            .sources
+            .iter()
+            .filter_map(|(id, i)| i.size().map(|s| (*id, s)))
+            .collect();
+        *self.stats.sizes.lock().unwrap() = sizes;
     }
 
     fn compose(&mut self) -> Result<()> {
@@ -268,45 +369,87 @@ impl Worker {
         self.pipeline
             .begin(&self.gpu, self.canvas.rtv(), w, h, [0.0, 0.0, 0.0, 1.0]);
         let Some((coll, scene)) = self.scene.clone() else {
+            self.draws.clear();
             return Ok(());
         };
         let sources = &self.sources;
         let draws = render_list(&coll, scene, |id| sources.get(&id).and_then(|i| i.size()))
             .map_err(|e| RenderError::Os(e.to_string()))?;
-        for d in draws {
-            if let Some((tex, opaque)) = self.sources.get(&d.source).and_then(|i| i.texture()) {
-                self.pipeline.draw(
-                    &self.gpu,
-                    w,
-                    h,
-                    &Quad {
-                        srv: &tex.srv,
-                        matrix: d.matrix,
-                        uv: d.uv,
-                        opacity: 1.0,
-                        opaque,
-                    },
-                )?;
+        for d in &draws {
+            let Some(inst) = self.sources.get(&d.source) else {
+                continue;
+            };
+            let Some((tex, opaque)) = inst.texture() else {
+                continue;
+            };
+            self.pipeline.draw(
+                &self.gpu,
+                w,
+                h,
+                &Quad {
+                    srv: &tex.srv,
+                    matrix: d.matrix,
+                    uv: d.uv,
+                    opacity: 1.0,
+                    opaque,
+                },
+            )?;
+            if let Some(cur) = inst.cursor() {
+                let size = (cur.texture.width, cur.texture.height);
+                if let Some(m) = cursor_matrix(d, (tex.width, tex.height), (cur.x, cur.y), size) {
+                    self.pipeline.draw(
+                        &self.gpu,
+                        w,
+                        h,
+                        &Quad {
+                            srv: &cur.texture.srv,
+                            matrix: m,
+                            uv: [0.0, 0.0, 1.0, 1.0],
+                            opacity: 1.0,
+                            opaque: false,
+                        },
+                    )?;
+                }
             }
         }
+        self.draws = draws;
         Ok(())
+    }
+
+    fn present(&mut self) {
+        let Some((_, p)) = &mut self.presenter else {
+            return;
+        };
+        let (cw, ch) = self.canvas.size();
+        let (sx, sy) = (p.width as f32 / cw as f32, p.height as f32 / ch as f32);
+        let overlay: Vec<Affine> = self
+            .selection
+            .and_then(|sel| self.draws.iter().find(|d| d.item == sel))
+            .map(|d| outline(d, sx, sy, 2.0).to_vec())
+            .unwrap_or_default();
+        if let Err(e) = p.present(
+            &self.gpu,
+            &self.pipeline,
+            &self.canvas.target,
+            &overlay,
+            &self.accent.srv,
+        ) {
+            self.stats.push_error(format!("Vorschau: {e}"));
+            self.presenter = None;
+        }
     }
 
     fn handle(&mut self, cmd: Cmd) -> bool {
         match cmd {
             Cmd::Stop => return false,
             Cmd::Scene(c, s) => self.scene = Some((c, s)),
+            Cmd::Selection(item) => self.selection = item,
             Cmd::Canvas(w, h, fps) => {
                 self.fps = fps;
                 if self.canvas.size() != (w, h) {
                     match Canvas::new(&self.gpu, w, h) {
                         Ok(c) => self.canvas = c,
-                        Err(e) => self
-                            .stats
-                            .errors
-                            .lock()
-                            .unwrap()
-                            .push(format!("Leinwand {w}×{h}: {e}")),
+                        Err(e) => self.stats.push_error(format!("Leinwand {w}×{h}: {e}")),
                     }
                 }
             }
@@ -316,23 +459,14 @@ impl Worker {
                 if same_window {
                     if let Some((_, p)) = &mut self.presenter {
                         if let Err(e) = p.resize(&self.gpu, w, h) {
-                            self.stats
-                                .errors
-                                .lock()
-                                .unwrap()
-                                .push(format!("Vorschau: {e}"));
+                            self.stats.push_error(format!("Vorschau: {e}"));
                         }
                     }
                 } else {
                     self.presenter = None; // release the old swap chain first
                     match Presenter::new(&self.gpu, hwnd, w, h) {
                         Ok(p) => self.presenter = Some((hwnd, p)),
-                        Err(e) => self
-                            .stats
-                            .errors
-                            .lock()
-                            .unwrap()
-                            .push(format!("Vorschau: {e}")),
+                        Err(e) => self.stats.push_error(format!("Vorschau: {e}")),
                     }
                 }
             }
@@ -354,22 +488,9 @@ impl Worker {
             let t0 = Instant::now();
             self.update_sources();
             if let Err(e) = self.compose() {
-                self.stats
-                    .errors
-                    .lock()
-                    .unwrap()
-                    .push(format!("Rendern: {e}"));
+                self.stats.push_error(format!("Rendern: {e}"));
             }
-            if let Some((_, p)) = &mut self.presenter {
-                if let Err(e) = p.present(&self.gpu, &self.pipeline, &self.canvas.target) {
-                    self.stats
-                        .errors
-                        .lock()
-                        .unwrap()
-                        .push(format!("Vorschau: {e}"));
-                    self.presenter = None;
-                }
-            }
+            self.present();
             busy += t0.elapsed();
             frames += 1;
 
@@ -390,7 +511,8 @@ impl Worker {
 
             // Pace to the canvas frame rate. std's sleep uses a
             // high-resolution waitable timer on Windows 10 1803+.
-            next += Duration::from_nanos(self.fps.interval_ns());
+            let interval = Duration::from_nanos(self.fps.interval_ns());
+            next += interval;
             let now = Instant::now();
             if next > now {
                 // Wake for commands quickly even at low frame rates.
@@ -399,16 +521,15 @@ impl Worker {
                         if !self.handle(cmd) {
                             return;
                         }
+                        let now = Instant::now();
+                        if next > now {
+                            std::thread::sleep(next - now);
+                        }
                     }
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
                 }
-                // A command arrived early: sleep the rest of the frame.
-                let now = Instant::now();
-                if next > now {
-                    std::thread::sleep(next - now);
-                }
-            } else if now - next > Duration::from_nanos(self.fps.interval_ns()) {
+            } else if now - next > interval {
                 next = now; // fell behind; don't try to catch up with a burst
             }
         }
@@ -417,10 +538,59 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn draw(matrix: Affine, uv: [f32; 4]) -> Draw {
+        Draw {
+            item: ItemId(1),
+            source: SourceId(1),
+            parent: Affine::IDENTITY,
+            matrix,
+            uv,
+        }
+    }
+
+    #[test]
+    fn outline_follows_edges() {
+        let d = draw(
+            Affine {
+                a: 100.0,
+                b: 0.0,
+                c: 0.0,
+                d: 50.0,
+                tx: 10.0,
+                ty: 20.0,
+            },
+            [0.0, 0.0, 1.0, 1.0],
+        );
+        let q = outline(&d, 0.5, 0.5, 2.0);
+        // Top edge: starts at (5, 10), runs 50 px right, 2 px thick, centred on the edge.
+        assert_eq!(q[0].apply(0.0, 0.0), (5.0, 9.0));
+        assert_eq!(q[0].apply(1.0, 1.0), (55.0, 11.0));
+    }
+
+    #[test]
+    fn cursor_lands_on_the_right_pixel() {
+        // 1920×1080 frame shown 1:1 at the canvas origin.
+        let d = draw(Affine::scale(1920.0, 1080.0), [0.0, 0.0, 1.0, 1.0]);
+        let m = cursor_matrix(&d, (1920, 1080), (100, 200), (32, 32)).unwrap();
+        assert_eq!(m.apply(0.0, 0.0), (100.0, 200.0));
+        assert_eq!(m.apply(1.0, 1.0), (132.0, 232.0));
+    }
+
+    #[test]
+    fn cursor_respects_crop() {
+        // Left half cropped away: the frame's x = 960 is the item's left edge.
+        let d = draw(Affine::scale(960.0, 1080.0), [0.5, 0.0, 1.0, 1.0]);
+        let m = cursor_matrix(&d, (1920, 1080), (1000, 0), (32, 32)).unwrap();
+        assert_eq!(m.apply(0.0, 0.0), (40.0, 0.0));
+        assert!(cursor_matrix(&d, (1920, 1080), (100, 0), (32, 32)).is_none());
+    }
+
     #[test]
     fn stats_errors_are_taken_once() {
-        let s = super::Stats::default();
-        s.errors.lock().unwrap().push("x".into());
+        let s = Stats::default();
+        s.push_error("x".into());
         assert_eq!(s.take_errors(), vec!["x".to_string()]);
         assert!(s.take_errors().is_empty());
     }

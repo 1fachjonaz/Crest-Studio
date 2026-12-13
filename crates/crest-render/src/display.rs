@@ -1,8 +1,10 @@
 //! Monitor capture with DXGI Desktop Duplication. The captured frame stays
 //! on the GPU: it is copied texture-to-texture, never through the CPU.
 //!
-//! Limits of this first version (Stage 5 work): the mouse cursor is not
-//! drawn, rotated monitors are shown unrotated, and the monitor must be
+//! The mouse cursor comes as a separate small image with its position; the
+//! compositor draws it on top of the frame.
+//!
+//! Limits: rotated monitors are shown unrotated, and the monitor must be
 //! attached to the same GPU Crest renders on.
 
 use crate::gpu::{Gpu, Texture};
@@ -18,6 +20,17 @@ pub struct DisplayCapture {
     dup: Option<IDXGIOutputDuplication>,
     frame: Option<Texture>,
     pub device_name: String,
+    with_cursor: bool,
+    cursor: Option<Texture>,
+    cursor_pos: (i32, i32),
+    cursor_visible: bool,
+}
+
+/// The cursor image and its top-left corner in frame pixels.
+pub struct CursorView<'a> {
+    pub texture: &'a Texture,
+    pub x: i32,
+    pub y: i32,
 }
 
 fn name_of(desc: &DXGI_OUTPUT_DESC) -> String {
@@ -67,12 +80,16 @@ fn find_output(gpu: &Gpu, monitor: Option<&str>) -> Result<(IDXGIOutput1, String
 }
 
 impl DisplayCapture {
-    pub fn new(gpu: &Gpu, monitor: Option<&str>) -> Result<DisplayCapture> {
+    pub fn new(gpu: &Gpu, monitor: Option<&str>, with_cursor: bool) -> Result<DisplayCapture> {
         let mut c = DisplayCapture {
             monitor: monitor.map(str::to_owned),
             dup: None,
             frame: None,
             device_name: String::new(),
+            with_cursor,
+            cursor: None,
+            cursor_pos: (0, 0),
+            cursor_visible: false,
         };
         c.reconnect(gpu)?;
         Ok(c)
@@ -99,7 +116,7 @@ impl DisplayCapture {
         if self.dup.is_none() {
             self.reconnect(gpu)?;
         }
-        let dup = self.dup.as_ref().unwrap();
+        let dup = self.dup.clone().unwrap();
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut resource: Option<IDXGIResource> = None;
         match unsafe { dup.AcquireNextFrame(0, &mut info, &mut resource) } {
@@ -113,6 +130,9 @@ impl DisplayCapture {
             Err(e) => return Err(e.into()),
         }
         let result = (|| -> Result<()> {
+            if self.with_cursor {
+                self.update_cursor(gpu, &dup, &info)?;
+            }
             if info.LastPresentTime == 0 && self.frame.is_some() {
                 return Ok(()); // only the mouse moved
             }
@@ -151,5 +171,52 @@ impl DisplayCapture {
 
     pub fn texture(&self) -> Option<&Texture> {
         self.frame.as_ref()
+    }
+
+    pub fn cursor(&self) -> Option<CursorView<'_>> {
+        if !self.with_cursor || !self.cursor_visible {
+            return None;
+        }
+        self.cursor.as_ref().map(|t| CursorView {
+            texture: t,
+            x: self.cursor_pos.0,
+            y: self.cursor_pos.1,
+        })
+    }
+
+    fn update_cursor(
+        &mut self,
+        gpu: &Gpu,
+        dup: &IDXGIOutputDuplication,
+        info: &DXGI_OUTDUPL_FRAME_INFO,
+    ) -> Result<()> {
+        if info.LastMouseUpdateTime != 0 {
+            self.cursor_visible = info.PointerPosition.Visible.as_bool();
+            self.cursor_pos = (
+                info.PointerPosition.Position.x,
+                info.PointerPosition.Position.y,
+            );
+        }
+        if info.PointerShapeBufferSize == 0 {
+            return Ok(());
+        }
+        let mut buf = vec![0u8; info.PointerShapeBufferSize as usize];
+        let mut needed = 0u32;
+        let mut shape = DXGI_OUTDUPL_POINTER_SHAPE_INFO::default();
+        unsafe {
+            dup.GetFramePointerShape(
+                buf.len() as u32,
+                buf.as_mut_ptr() as *mut _,
+                &mut needed,
+                &mut shape,
+            )?;
+        }
+        let converted = crate::cursor::ShapeKind::from_dxgi(shape.Type)
+            .and_then(|k| crate::cursor::to_bgra(k, shape.Width, shape.Height, shape.Pitch, &buf));
+        self.cursor = match converted {
+            Some((w, h, px)) if w > 0 && h > 0 => Some(gpu.texture(w, h, false, Some(&px))?),
+            _ => None,
+        };
+        Ok(())
     }
 }

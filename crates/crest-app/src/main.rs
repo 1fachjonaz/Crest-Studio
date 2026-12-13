@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod names;
+mod props;
 mod render_host;
 mod store;
 
@@ -12,6 +13,7 @@ use crest_core::{CoreError, ItemId, ItemKind, SceneCollection, SceneId};
 use render_host::RenderHost;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 use store::Store;
@@ -20,6 +22,8 @@ struct App {
     store: Store,
     video: VideoSettings,
     selected_item: Option<ItemId>,
+    monitors: props::MonitorList,
+    drag: Option<props::Drag>,
 }
 
 impl App {
@@ -80,6 +84,7 @@ fn describe(e: &CoreError) -> String {
             format!("Es gibt schon {what} mit dem Namen „{name}“.")
         }
         CoreError::LastScene => "Die letzte Szene kann nicht gelöscht werden.".into(),
+        CoreError::Invalid(msg) => msg.clone(),
         other => format!("Fehler: {other}"),
     }
 }
@@ -131,8 +136,44 @@ impl Ctl {
         }
     }
 
+    fn sizes(&self) -> HashMap<crest_core::SourceId, (u32, u32)> {
+        self.render
+            .borrow()
+            .as_ref()
+            .map(|r| r.source_sizes())
+            .unwrap_or_default()
+    }
+
+    /// Changes the selected item's transform (no save — callers use `act`).
+    fn edit_selected(&self, f: impl FnOnce(&mut crest_core::Transform) -> Result<(), String>) {
+        self.act(|a| {
+            let scene = a.coll().active_scene();
+            let Some(sel) = a.selected_item else {
+                return Ok(());
+            };
+            let it = a.coll_mut().item_mut(scene, sel)?;
+            f(&mut it.transform).map_err(CoreError::Invalid)
+        });
+    }
+
+    /// Changes the selected item's source configuration.
+    fn edit_source(&self, f: impl FnOnce(&mut crest_core::SourceKind)) {
+        self.act(|a| {
+            let scene = a.coll().active_scene();
+            let Some(sel) = a.selected_item else {
+                return Ok(());
+            };
+            let Some(src) = a.coll().item(scene, sel)?.source() else {
+                return Ok(());
+            };
+            f(&mut a.coll_mut().source_mut(src)?.kind);
+            Ok(())
+        });
+    }
+
     fn refresh(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
+        let sizes = self.sizes();
         let mut app = self.app.borrow_mut();
         let active = app.coll().active_scene();
 
@@ -173,8 +214,16 @@ impl Ctl {
             )
             .into(),
         );
+        ui.set_props(props::build(
+            c,
+            active,
+            app.selected_item,
+            &sizes,
+            &app.monitors,
+        ));
         if let Some(r) = self.render.borrow().as_ref() {
             r.set_scene(c, active);
+            r.set_selection(app.selected_item);
         }
         let v = &app.video;
         ui.set_canvas_width(v.base.width as i32);
@@ -256,6 +305,8 @@ fn main() -> Result<(), slint::PlatformError> {
             store,
             video: VideoSettings::default(),
             selected_item: None,
+            monitors: props::monitor_list(),
+            drag: None,
         })),
         ui: ui.as_weak(),
         toast_timer: Rc::new(Timer::default()),
@@ -265,6 +316,14 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     ui.set_scenes(ModelRc::from(ctl.scene_model.clone()));
     ui.set_items(ModelRc::from(ctl.item_model.clone()));
+    let labels: Vec<SharedString> = ctl
+        .app
+        .borrow()
+        .monitors
+        .iter()
+        .map(|(_, l)| l.as_str().into())
+        .collect();
+    ui.set_monitors(ModelRc::new(VecModel::from(labels)));
     ui.set_save_ok(ctl.app.borrow().store.can_save());
     ui.set_save_text(
         if ctl.app.borrow().store.can_save() {
@@ -423,6 +482,120 @@ fn main() -> Result<(), slint::PlatformError> {
         c.toast_timer.stop();
         if let Some(ui) = c.ui.upgrade() {
             ui.set_toast_text(SharedString::new());
+        }
+    });
+
+    // ---- properties panel ----
+    let c = ctl.clone();
+    ui.on_set_field(move |field, value| c.edit_selected(|t| props::apply_field(t, &field, &value)));
+    let c = ctl.clone();
+    ui.on_reset_item(move || {
+        c.edit_selected(|t| {
+            *t = crest_core::Transform::default();
+            Ok(())
+        })
+    });
+    let c = ctl.clone();
+    ui.on_fit_item(move || {
+        let sizes = c.sizes();
+        let (cw, ch) = {
+            let a = c.app.borrow();
+            (a.video.base.width, a.video.base.height)
+        };
+        c.act(|a| {
+            let scene = a.coll().active_scene();
+            let Some(sel) = a.selected_item else {
+                return Ok(());
+            };
+            let src = a.coll().item(scene, sel)?.source();
+            let Some((w, h)) = src.and_then(|s| sizes.get(&s).copied()) else {
+                return Err(CoreError::Invalid(
+                    "Die Quelle liefert noch kein Bild – ihre Größe ist noch unbekannt.".into(),
+                ));
+            };
+            a.coll_mut()
+                .item_mut(scene, sel)?
+                .transform
+                .fit_to(w, h, cw, ch);
+            Ok(())
+        });
+    });
+    let c = ctl.clone();
+    ui.on_pick_image(move || {
+        let Some(ui) = c.ui.upgrade() else { return };
+        let owner = render_host::window_hwnd(&ui);
+        match crest_platform::dialog::open_file(
+            owner,
+            "Bild auswählen",
+            "Bilder",
+            crest_platform::dialog::IMAGE_PATTERNS,
+        ) {
+            Ok(Some(path)) => c.edit_source(|k| {
+                if let crest_core::SourceKind::Image { path: p } = k {
+                    *p = path;
+                }
+            }),
+            Ok(None) => {}
+            Err(e) => c.toast(&format!("Datei-Dialog: {e}"), true),
+        }
+    });
+    let c = ctl.clone();
+    ui.on_set_monitor(move |i| {
+        let choice = c
+            .app
+            .borrow()
+            .monitors
+            .get(i.max(0) as usize)
+            .map(|(m, _)| m.clone());
+        if let Some(m) = choice {
+            c.edit_source(|k| {
+                if let crest_core::SourceKind::Display { monitor, .. } = k {
+                    *monitor = m;
+                }
+            });
+        }
+    });
+    let c = ctl.clone();
+    ui.on_set_cursor(move |on| {
+        c.edit_source(|k| {
+            if let crest_core::SourceKind::Display { capture_cursor, .. } = k {
+                *capture_cursor = on;
+            }
+        })
+    });
+
+    // ---- preview: click selects, drag moves ----
+    let c = ctl.clone();
+    ui.on_preview_press(move |x, y| {
+        let sizes = c.sizes();
+        {
+            let mut a = c.app.borrow_mut();
+            let scene = a.coll().active_scene();
+            let (hit, drag) = props::press(a.coll(), scene, &sizes, x, y);
+            a.selected_item = hit;
+            a.drag = drag;
+        }
+        c.refresh();
+    });
+    let c = ctl.clone();
+    ui.on_preview_drag(move |x, y| {
+        {
+            let mut a = c.app.borrow_mut();
+            let Some(mut drag) = a.drag.take() else {
+                return;
+            };
+            let scene = a.coll().active_scene();
+            let canvas = (a.video.base.width as f32, a.video.base.height as f32);
+            drag.update(a.coll_mut(), scene, x, y, canvas);
+            a.drag = Some(drag);
+        }
+        c.refresh();
+    });
+    let c = ctl.clone();
+    ui.on_preview_release(move || {
+        let drag = c.app.borrow_mut().drag.take();
+        if drag.is_some_and(|d| d.moved) {
+            c.act(|_| Ok(())); // save the new position
         }
     });
 

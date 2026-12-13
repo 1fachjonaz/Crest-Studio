@@ -6,7 +6,8 @@
 
 use crate::MainWindow;
 use crest_core::profile::VideoSettings;
-use crest_core::{SceneCollection, SceneId};
+use crest_core::{ItemId, SceneCollection, SceneId, SourceId};
+use std::collections::HashMap;
 
 #[cfg(windows)]
 mod imp {
@@ -77,6 +78,12 @@ mod imp {
                     self.engine
                         .set_preview(Some((win.raw(), w as u32, h as u32)));
                     win.set_rect(Some((x, y, w, h)));
+                    // Test aid: where the preview is on screen, for automated clicks.
+                    if let (Ok(path), Some(r)) =
+                        (std::env::var("CREST_GEOMETRY_FILE"), win.screen_rect())
+                    {
+                        let _ = std::fs::write(path, format!("{} {} {} {}", r.0, r.1, r.2, r.3));
+                    }
                 }
                 None => {
                     win.set_rect(None);
@@ -104,6 +111,20 @@ mod imp {
         pub fn take_errors(&self) -> Vec<String> {
             self.engine.stats.take_errors()
         }
+
+        pub fn source_sizes(&self) -> HashMap<SourceId, (u32, u32)> {
+            self.engine.stats.source_sizes()
+        }
+
+        pub fn set_selection(&self, item: Option<ItemId>) {
+            self.engine.set_selection(item);
+        }
+    }
+
+    /// Native handle of the main window (0 if not available yet), e.g. as
+    /// owner for dialogs.
+    pub fn window_hwnd(ui: &MainWindow) -> isize {
+        parent_hwnd(ui).unwrap_or(0)
     }
 }
 
@@ -128,10 +149,18 @@ mod imp {
         pub fn take_errors(&self) -> Vec<String> {
             Vec::new()
         }
+        pub fn source_sizes(&self) -> HashMap<SourceId, (u32, u32)> {
+            HashMap::new()
+        }
+        pub fn set_selection(&self, _item: Option<ItemId>) {}
+    }
+
+    pub fn window_hwnd(_ui: &MainWindow) -> isize {
+        0
     }
 }
 
-pub use imp::RenderHost;
+pub use imp::{window_hwnd, RenderHost};
 
 /// Size of the primary monitor, to fit a new display source to the canvas.
 pub fn primary_monitor_size() -> Option<(u32, u32)> {

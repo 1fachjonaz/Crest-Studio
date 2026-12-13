@@ -186,7 +186,7 @@ fn missing_image_gives_readable_error() {
 #[test]
 fn display_capture_if_available() {
     let gpu = Gpu::new(false).unwrap();
-    match crest_render::display::DisplayCapture::new(&gpu, None) {
+    match crest_render::display::DisplayCapture::new(&gpu, None, true) {
         Ok(mut cap) => {
             for _ in 0..30 {
                 cap.update(&gpu).unwrap();
