@@ -8,7 +8,7 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
 | 2 | Workspace, Build, CI | ✅ fertig – Cargo-Workspace, GitHub Actions (Windows + Linux) |
 | 3 | Fenster + Design-System | ✅ fertig – `crest-app` (Slint), Design-Tokens, eigene Icons, Szenen-/Quellen-Panel, Autosave, RAM-Anzeige |
 | 4 | Rendering + Vorschau | ✅ fertig – `crest-render`: D3D11-Compositor, Live-Vorschau, Bildschirmaufnahme (DXGI), Bilder (WIC) |
-| 5 | Szenen + Quellen | 🟡 Modell + Bildschirm/Bild fertig; Fenster, Spiel, Webcam, Video, Text, Quellen-Einstellungen fehlen |
+| 5 | Szenen + Quellen | 🟡 5a fertig: Eigenschaften-Panel, Quellen-Einstellungen, Mauszeiger, Auswählen/Ziehen in der Vorschau. 5b offen: Fenster, Spiel, Webcam, Video, Text |
 | 6 | Audio | 🟡 DSP fertig (`crest-audio`: Gain, Pegel, Gate, Kompressor), WASAPI + RNNoise fehlen |
 | 7 | Aufnahme | 🟡 Profile + Validierung fertig, Encoder/Muxer fehlen |
 | 8 | Streaming | 🟡 Profile + sichere Key-Speicherung fertig, Ausgabe fehlt |
@@ -32,9 +32,20 @@ Ehrlicher Stand. „Fertig“ heißt: gebaut, getestet, dokumentiert.
   Hauptmonitor live und werden beim Hinzufügen automatisch eingepasst.
   **Bild**-Quellen werden angezeigt, sobald ein Pfad gesetzt ist.
   Statusleiste: Render-FPS, Zeit pro Frame, Grafikkarte.
-- **Noch nicht:** Mauszeiger in der Bildschirmaufnahme, Monitorauswahl,
-  Bild-Auswahldialog (Stage 5); Fenster, Spiel, Webcam, Video, Text werden
-  noch nicht gerendert; Items in der Vorschau mit der Maus verschieben.
+- **Eigenschaften-Panel (Stage 5a):** Position, Breite/Höhe in %, Drehung und
+  Zuschnitt als Zahlen (deutsches Komma geht), „Einpassen“ und
+  „Zurücksetzen“. Bildschirm: Monitor wählen, Mauszeiger an/aus. Bild:
+  Windows-Datei-Dialog.
+- **In der Vorschau arbeiten:** Klick wählt die oberste Quelle unter dem
+  Mauszeiger aus (auch gedrehte), Ziehen verschiebt sie – auch in Gruppen –
+  und rastet an Rändern und Mitte der Leinwand ein. Gesperrte Quellen lassen
+  sich auswählen, aber nicht verschieben. Die Auswahl hat eine goldene
+  Umrandung, die nur in der Vorschau erscheint, nie in Aufnahme oder Stream.
+- **Mauszeiger** wird in der Bildschirmaufnahme mitgezeichnet (farbige,
+  schwarz-weiße und maskierte Zeiger).
+- **Noch nicht:** Fenster, Spiel, Webcam, Video, Text (Stage 5b); Größe mit
+  Anfassern in der Vorschau ändern; mehrere Quellen gleichzeitig auswählen
+  und per Maus gruppieren.
 
 - **Szenensammlung:** Szenen anlegen, umbenennen, löschen, verschieben,
   duplizieren; Quellen (Bildschirm, Fenster, Spiel, Webcam, Bild, Video, Text,

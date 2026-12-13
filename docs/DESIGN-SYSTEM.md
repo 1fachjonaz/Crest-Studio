@@ -132,6 +132,10 @@ deaktiviert**, und wo nötig **ausgewählt** und **Fehler**.
 | Sekundärer Button | Rahmen `line-strong`, Text `text-hi` | `ink-800` | `ink-700` | – |
 | LIVE-Button | Rahmen `live`, Text `live` „LIVE GEHEN“ | `live` 12 % Fläche | – | aktiv: `live` Fläche, Text „ON AIR · 00:12:31“ |
 | Fader | Spur `ink-700`, Füllung `text-mid`, Griff `text-hi` | Griff `moon` | – | – |
+| Zahlenfeld | `ink-950`, Rahmen `line-strong`, Wert in JetBrains Mono, Einheit `text-low` | – | – | fokussiert: Rahmen `moon` |
+| Auswahlliste | wie Zahlenfeld, Pfeil rechts | `ink-800` | – | offene Liste: `ink-800` mit hartem Schatten |
+| Schalter | 16 px Quadrat, Rahmen `line-strong` | Rahmen `text-mid` | – | an: `moon` Fläche, Haken `ink-950` |
+| Auswahl in der Vorschau | 2 px `moon`-Umrandung entlang der (auch gedrehten) Kanten | – | – | – |
 | Pegelanzeige | grün `ok` bis −18 dB, `warn` bis −6 dB, `live` darüber | – | – | – |
 
 Deaktivierte Elemente: 40 % Deckkraft, Tooltip erklärt **warum**. Funktionen,
