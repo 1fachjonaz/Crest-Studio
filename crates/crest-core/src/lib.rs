@@ -6,6 +6,7 @@
 //! [`SceneCollection`].
 
 pub mod error;
+pub mod layout;
 pub mod persist;
 pub mod profile;
 pub mod scene;
